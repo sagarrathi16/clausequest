@@ -257,6 +257,21 @@ describe("Grounding rail & bounded custom-redline audit", () => {
     );
     assert.equal(negFlip.cancel, true);
     assert.ok(negFlip.violations.some((v) => v.includes("NEGATION_FLIP")));
+
+    // Trailing comma and Unicode non-breaking hyphen/space inside valid quotes must not false-positive!
+    const validPunct = verifyAdversaryMessage(
+      'Under P\u20112, you owe "all attorneys’ fees without monetary limit," immediately.',
+      [
+        {
+          ...leaseClauses[0]!,
+          clauseId: "P-2",
+          text: "Consultant indemnifies Client for all attorneys' fees without monetary limit arising from any dispute.",
+        },
+      ],
+      { stakeCents: 200000 },
+    );
+    assert.equal(validPunct.allowed, true);
+    assert.equal(validPunct.cancel, false);
   });
 
   it("enforces flaw enum, verbatim citedQuote, and 1-rebuttal cap on custom redlines", () => {
@@ -303,6 +318,22 @@ describe("Grounding rail & bounded custom-redline audit", () => {
     assert.equal(validExploit.accepted, true);
     assert.equal(validExploit.shouldSeal, false);
     assert.equal(validExploit.normalizedFlaw, "UNILATERAL_VETO");
+
+    // Concrete collateral clause IDs returned by live LLMs (e.g. COLLATERAL_CLAUSE_§19.4) are accepted!
+    const collateralExploit = validateCustomRedlineAudit(
+      {
+        exploitFound: true,
+        flawCategory: "COLLATERAL_CLAUSE_§19.4",
+        citedQuote: "without monetary limit",
+        attackLine: "While repair is capped at $150.00, §19.4 allows unlimited legal fees.",
+      },
+      clause,
+      leaseClauses,
+      "Tenant liability capped at $150.00 within 14 days.",
+    );
+    assert.equal(collateralExploit.accepted, true);
+    assert.equal(collateralExploit.shouldSeal, false);
+    assert.equal(collateralExploit.normalizedFlaw, "COLLATERAL_CLAUSE_§19.4");
 
     // Second rebuttal hits MAX_REBUTTALS_PER_CLAUSE=1 and seals cleanly!
     const capped = validateCustomRedlineAudit(

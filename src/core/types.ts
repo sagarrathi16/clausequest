@@ -15,14 +15,23 @@ export type FlawCategory =
   | "UNCAPPED_COST"
   | "MISSING_DEADLINE"
   | "UNILATERAL_VETO"
-  | "COLLATERAL_CLAUSE_§X";
+  | "COLLATERAL_CLAUSE_§X"
+  | `COLLATERAL_CLAUSE_${string}`;
 
-export const ALLOWED_FLAW_CATEGORIES: readonly FlawCategory[] = [
+export const ALLOWED_FLAW_CATEGORIES: readonly string[] = [
   "UNCAPPED_COST",
   "MISSING_DEADLINE",
   "UNILATERAL_VETO",
   "COLLATERAL_CLAUSE_§X",
 ] as const;
+
+export function isValidFlawCategory(value: unknown): value is FlawCategory {
+  if (typeof value !== "string") return false;
+  if (ALLOWED_FLAW_CATEGORIES.includes(value)) return true;
+  return /^COLLATERAL_CLAUSE_(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+|P-\d+)$/i.test(
+    value.trim(),
+  );
+}
 
 export const UPL_DISCLAIMER =
   "Educational contract-clause simulation only — not legal advice.";

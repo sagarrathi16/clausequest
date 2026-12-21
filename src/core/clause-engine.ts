@@ -2,6 +2,7 @@ import DecimalLib from "decimal.js";
 import {
   ALLOWED_FLAW_CATEGORIES,
   UPL_DISCLAIMER,
+  isValidFlawCategory,
   type ClauseStatus,
   type ContractClause,
   type ContractTemplate,
@@ -465,12 +466,19 @@ function normalizeForQuoteMatch(s: string): string {
   return s
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/[\u00A0\u202F]/g, " ")
     .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[,.;:]+$/, "")
     .trim()
     .toLowerCase();
 }
 
 function extractClauseRefs(text: string): string[] {
+  const cleaned = text
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/[\u00A0\u202F]/g, " ");
   const refs: string[] = [];
   const patterns = [
     /§\s*\d+(?:\.\d+)*(?:-\d+)?/g,
@@ -479,7 +487,7 @@ function extractClauseRefs(text: string): string[] {
     /\bP-\d+\b/g,
   ];
   for (const re of patterns) {
-    for (const m of text.matchAll(re)) {
+    for (const m of cleaned.matchAll(re)) {
       const normalized = m[0].replace(/^§\s+/, "§").replace(/\s+/g, " ").trim();
       if (!refs.some((r) => r.toLowerCase() === normalized.toLowerCase())) {
         refs.push(normalized);
@@ -652,16 +660,13 @@ export function validateCustomRedlineAudit(
     };
   }
 
-  if (
-    !audit.flawCategory ||
-    !ALLOWED_FLAW_CATEGORIES.includes(audit.flawCategory)
-  ) {
+  if (!audit.flawCategory || !isValidFlawCategory(audit.flawCategory)) {
     return {
       accepted: false,
       shouldSeal: false,
       cappedByRebuttalLimit: false,
       normalizedFlaw: null,
-      reason: `Invalid flawCategory "${String(audit.flawCategory)}". Must be one of: ${ALLOWED_FLAW_CATEGORIES.join(", ")}.`,
+      reason: `Invalid flawCategory "${String(audit.flawCategory)}". Must be one of: ${ALLOWED_FLAW_CATEGORIES.join(", ")} (or COLLATERAL_CLAUSE_<real clause id>).`,
     };
   }
 

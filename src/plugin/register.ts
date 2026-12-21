@@ -9,8 +9,8 @@ import type {
   PluginToolPolicyDecision,
 } from "openclaw/plugin-sdk/plugin-entry";
 import {
-  ALLOWED_FLAW_CATEGORIES,
   UPL_DISCLAIMER,
+  isValidFlawCategory,
   type AdversaryAttackPayload,
   type ContractClause,
   type CustomRedlineAuditPayload,
@@ -232,7 +232,7 @@ function createDefaultGatewayRunner(
       workspaceDir,
       prompt,
       config: api.config,
-      timeoutMs: 30_000,
+      timeoutMs: 60_000,
       disableTools: true,
       sessionPersistence: "detached",
     });
@@ -1013,8 +1013,8 @@ export function registerClauseQuestPlugin(
         {
           exploitFound: Boolean(params.exploitFound),
           flawCategory:
-            flawRaw && (ALLOWED_FLAW_CATEGORIES as readonly string[]).includes(flawRaw)
-              ? (flawRaw as CustomRedlineAuditPayload["flawCategory"])
+            flawRaw && isValidFlawCategory(flawRaw)
+              ? flawRaw
               : (flawRaw as CustomRedlineAuditPayload["flawCategory"]),
           citedQuote: String(params.citedQuote),
           attackLine: String(params.attackLine),
