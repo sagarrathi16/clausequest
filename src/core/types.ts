@@ -13,6 +13,25 @@ export type ClauseStatus = "OPEN" | "AT_RISK" | "SEALED";
 
 export type ClauseSeverity = "SERIOUS" | "WATCH" | "LOW";
 
+export type TurnChannel = "public" | "private_coach" | "system";
+
+export type TurnAction =
+  | "ATTACK"
+  | "PIVOT"
+  | "DEBATE_ARGUMENT"
+  | "DEBATE_REPLY"
+  | "ADVOCATE_COACH"
+  | "ADVOCATE_DRAFT"
+  | "CLAUSE_PROPOSAL"
+  | "ADVOCATE_APPLIED_EDIT"
+  | "STRUCTURED_PATCH"
+  | "CUSTOM_REDLINE"
+  | "REDLINE_EXPLOIT"
+  | "REDLINE_SEALED"
+  | "GUARDRAIL_CANCEL"
+  | "SYSTEM_RESET"
+  | "VICTORY";
+
 export type FlawCategory =
   | "UNCAPPED_COST"
   | "MISSING_DEADLINE"
@@ -30,7 +49,7 @@ export const ALLOWED_FLAW_CATEGORIES: readonly string[] = [
 export function isValidFlawCategory(value: unknown): value is FlawCategory {
   if (typeof value !== "string") return false;
   if (ALLOWED_FLAW_CATEGORIES.includes(value)) return true;
-  return /^COLLATERAL_CLAUSE_(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+|P-\d+)$/i.test(
+  return /^COLLATERAL_CLAUSE_(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Clause\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+|P-\d+)$/i.test(
     value.trim(),
   );
 }
@@ -58,9 +77,14 @@ export interface ContractClause {
   quantifiedCents: number;
   uncapped: boolean;
   chainsTo: string[];
+  dependsOn?: string[];
+  debateOrder?: number;
   patchOptions: PatchOption[];
   appliedRedline: string | null;
+  draftRedline: string | null;
   rebuttalCount: number;
+  debateTurnsCount: number;
+  draftRevisionCount: number;
   attackCount: number;
   scenarioPrompt: string;
   defaultAdversaryLine: string;
@@ -75,9 +99,18 @@ export interface ContractTemplate {
   stakeCents: number;
   provenance: "documented_synthetic_trap" | "public_real_sample";
   sourceNote: string;
+  fullText: string;
   clauses: Omit<
     ContractClause,
-    "status" | "appliedRedline" | "rebuttalCount" | "attackCount"
+    | "status"
+    | "appliedRedline"
+    | "draftRedline"
+    | "rebuttalCount"
+    | "debateTurnsCount"
+    | "draftRevisionCount"
+    | "attackCount"
+    | "debateOrder"
+    | "dependsOn"
   >[];
 }
 
@@ -108,21 +141,28 @@ export interface RiskSummary {
   allSealed: boolean;
 }
 
+export interface TurnMetadata {
+  weaknessFound?: string;
+  suggestedArgument?: string;
+  draftClauseText?: string;
+  tradeoffNote?: string;
+  requestedFixes?: string[];
+  readyToDraft?: boolean;
+  proposalSource?: "player" | "advocate_draft" | "advocate_preset";
+  appliedByAdvocate?: boolean;
+  agreedTurnId?: number;
+  sourceLabel?: string;
+}
+
 export interface TurnRecord {
   id: number;
   gameId: string;
   turnNumber: number;
+  channel: TurnChannel;
   role: "adversary" | "advocate" | "player" | "referee";
-  action:
-    | "ATTACK"
-    | "PIVOT"
-    | "STRUCTURED_PATCH"
-    | "CUSTOM_REDLINE"
-    | "REDLINE_EXPLOIT"
-    | "REDLINE_SEALED"
-    | "GUARDRAIL_CANCEL"
-    | "SYSTEM_RESET"
-    | "VICTORY";
+  action: TurnAction;
+  displayLabel: string | null;
+  replyToTurnId: number | null;
   targetClauseId: string | null;
   pivotedFromClauseId: string | null;
   message: string;
@@ -130,6 +170,7 @@ export interface TurnRecord {
   flawCategory: FlawCategory | null;
   groundingStatus: "VERIFIED" | "CANCELLED" | "DETERMINISTIC" | "SKIPPED";
   groundingViolations: string[];
+  metadata: TurnMetadata;
   createdAt: string;
 }
 
@@ -143,6 +184,8 @@ export interface GameSnapshot {
   status: "ACTIVE" | "VICTORY";
   mode: "LIVE_REQUESTY" | "OFFLINE_REPLAY";
   modelId: string;
+  fullText: string;
+  debateOrderClauseIds: string[];
   activeClauseId: string | null;
   lastPivotFromClauseId: string | null;
   injectionFindings: InjectionFinding[];
@@ -151,6 +194,19 @@ export interface GameSnapshot {
   turns: TurnRecord[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DocumentSegment {
+  kind: "plain" | "clause";
+  text: string;
+  clauseId?: string;
+  heading?: string;
+  status?: ClauseStatus;
+  severity?: ClauseSeverity;
+  debateOrder?: number;
+  quantifiedCents?: number;
+  uncapped?: boolean;
+  appliedRedline?: string | null;
 }
 
 export interface GroundingResult {
@@ -171,4 +227,23 @@ export interface AdversaryAttackPayload {
   targetClauseId: string;
   citedQuote: string;
   attackLine: string;
+}
+
+export interface AdversaryDebatePayload {
+  replyLine: string;
+  citedQuote: string;
+  requestedFixes: string[];
+  readyToDraft: boolean;
+}
+
+export interface CoachSuggestionPayload {
+  weaknessFound: string;
+  suggestedArgument: string;
+  draftClauseText: string;
+  tradeoffNote: string;
+}
+
+export interface AdvocateDraftPayload {
+  draftClauseText: string;
+  tradeoffNote: string;
 }

@@ -1,14 +1,23 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, it } from "node:test";
+import vm from "node:vm";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { BUILTIN_CONTRACTS, INJECTION_SAMPLE_CONTRACT } from "../src/core/contracts.ts";
 import {
+  buildDocumentSegments,
+  buildPublicDebateHistory,
+  buildUpdatedAgreementText,
   computeRiskSummary,
   exportRedlinePatchMarkdown,
   formatCents,
   getOpenAttackTargets,
+  orderClausesByDependency,
   parseContractText,
   scanPromptInjection,
   validateCustomRedlineAudit,
@@ -24,6 +33,7 @@ import {
   createWarboardHttpHandler,
   registerClauseQuestPlugin,
 } from "../src/plugin/register.ts";
+import { renderWarboardHtml } from "../src/ui/warboard.ts";
 import type { ContractClause } from "../src/core/types.ts";
 
 function makeMockApi(dbPath = ":memory:") {
@@ -196,19 +206,36 @@ describe("ClauseEngine deterministic math & parsing", () => {
     assert.ok(wrapped.includes("&lt;/untrusted_contract_text&gt;"));
   });
 
-  it("excludes SEALED clauses from Adversary targets and prioritizes chained pivot clauses", () => {
+  it("excludes SEALED clauses and orders independent clauses first, dependent clauses last", () => {
     const lease = BUILTIN_CONTRACTS[0]!;
-    const clauses: ContractClause[] = lease.clauses.map((c) => ({
+    const openClauses: ContractClause[] = lease.clauses.map((c) => ({
       ...c,
-      status: c.clauseId === "§14.2" ? "SEALED" : "OPEN",
+      status: "OPEN",
       appliedRedline: null,
+      draftRedline: null,
       rebuttalCount: 0,
+      debateTurnsCount: 0,
+      draftRevisionCount: 0,
       attackCount: 0,
     }));
 
-    const targets = getOpenAttackTargets(clauses, "§14.2");
-    assert.ok(!targets.some((c) => c.clauseId === "§14.2"));
+    // Full apartment lease dependency order: §22 (independent) -> §19.4 (after §22) -> §14.2 (after §19.4).
+    const ordered = orderClausesByDependency(openClauses);
+    assert.deepEqual(
+      ordered.map((c) => c.clauseId),
+      ["§22", "§19.4", "§14.2"],
+    );
+    assert.deepEqual(ordered[0]!.dependsOn, []);
+    assert.ok((ordered[2]!.dependsOn ?? []).includes("§19.4"));
+
+    // Excluding SEALED §22 moves §19.4 to the front of open attack targets.
+    const afterSeal22 = openClauses.map((c) =>
+      c.clauseId === "§22" ? { ...c, status: "SEALED" as const } : c,
+    );
+    const targets = getOpenAttackTargets(afterSeal22, "§22");
+    assert.ok(!targets.some((c) => c.clauseId === "§22"));
     assert.equal(targets[0]!.clauseId, "§19.4");
+    assert.equal(targets[1]!.clauseId, "§14.2");
   });
 });
 
@@ -336,21 +363,52 @@ describe("Grounding rail & bounded custom-redline audit", () => {
     assert.equal(collateralExploit.shouldSeal, false);
     assert.equal(collateralExploit.normalizedFlaw, "COLLATERAL_CLAUSE_§19.4");
 
-    // Second rebuttal hits MAX_REBUTTALS_PER_CLAUSE=1 and seals cleanly!
-    const capped = validateCustomRedlineAudit(
+    // v4 strict mutual-agreement gate: rebuttalCount >= 1 NEVER auto-seals without Adversary sign-off!
+    const stillRejected = validateCustomRedlineAudit(
       {
         exploitFound: true,
         flawCategory: "MISSING_DEADLINE",
         citedQuote: "emergency repairs fairly",
-        attackLine: "Still nitpicking.",
+        attackLine: "Still lacks a dollar cap and deadline.",
       },
       { ...clause, rebuttalCount: 1 },
       leaseClauses,
       redline,
     );
-    assert.equal(capped.accepted, true);
-    assert.equal(capped.shouldSeal, true);
-    assert.equal(capped.cappedByRebuttalLimit, true);
+    assert.equal(stillRejected.accepted, true);
+    assert.equal(stillRejected.shouldSeal, false);
+    assert.equal(stillRejected.cappedByRebuttalLimit, false);
+
+    // Only explicit exploitFound: false seals the clause!
+    const agreed = validateCustomRedlineAudit(
+      {
+        exploitFound: false,
+        flawCategory: null,
+        citedQuote: "capped at $150.00",
+        attackLine: "Agreed on capped $150.00 wording.",
+      },
+      { ...clause, rebuttalCount: 2 },
+      leaseClauses,
+      "Tenant liability capped at $150.00 with 14-day itemized receipt.",
+    );
+    assert.equal(agreed.accepted, true);
+    assert.equal(agreed.shouldSeal, true);
+
+    // Legacy opt-in cap remains available only when explicitly requested.
+    const legacyCapped = validateCustomRedlineAudit(
+      {
+        exploitFound: true,
+        flawCategory: "MISSING_DEADLINE",
+        citedQuote: "emergency repairs fairly",
+        attackLine: "Legacy test.",
+      },
+      { ...clause, rebuttalCount: 1 },
+      leaseClauses,
+      redline,
+      { allowLegacyRebuttalCap: true },
+    );
+    assert.equal(legacyCapped.shouldSeal, true);
+    assert.equal(legacyCapped.cappedByRebuttalLimit, true);
   });
 });
 
@@ -366,6 +424,7 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       "clausequest_get_clause",
       "clausequest_list_open_vectors",
       "clausequest_verify_citation",
+      "clausequest_draft_clause",
       "clausequest_apply_patch",
       "clausequest_audit_redline",
     ]);
@@ -374,8 +433,16 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
     ]);
     assert.equal(mock.registeredPolicies[0]?.id, TRUSTED_POLICY_ID);
 
-    // Adversary blocked from patch tool, shell, FS, and cross-agent history!
-    for (const tool of ["clausequest_apply_patch", "exec", "read", "write", "sessions_send", "sessions_history"]) {
+    // Adversary blocked from patch tool, draft tool, shell, FS, and cross-agent history!
+    for (const tool of [
+      "clausequest_apply_patch",
+      "clausequest_draft_clause",
+      "exec",
+      "read",
+      "write",
+      "sessions_send",
+      "sessions_history",
+    ]) {
       const decision = mock.registeredPolicies[0]!.evaluate(
         { toolName: tool, params: {} },
         { agentId: "adversary", sessionKey: "agent:adversary:main", toolName: tool },
@@ -384,12 +451,14 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       assert.equal(decision.allow, false);
     }
 
-    // Advocate allowed to call clausequest_apply_patch, blocked from exec!
-    const advAllow = mock.registeredPolicies[0]!.evaluate(
-      { toolName: "clausequest_apply_patch", params: {} },
-      { agentId: "advocate", toolName: "clausequest_apply_patch" },
-    ) as { allow?: boolean };
-    assert.equal(advAllow.allow, true);
+    // Advocate allowed to call clausequest_apply_patch & clausequest_draft_clause, blocked from exec!
+    for (const allowedTool of ["clausequest_apply_patch", "clausequest_draft_clause"]) {
+      const advAllow = mock.registeredPolicies[0]!.evaluate(
+        { toolName: allowedTool, params: {} },
+        { agentId: "advocate", toolName: allowedTool },
+      ) as { allow?: boolean };
+      assert.equal(advAllow.allow, true, `Advocate must be allowed ${allowedTool}`);
+    }
     const advDeny = mock.registeredPolicies[0]!.evaluate(
       { toolName: "exec", params: {} },
       { agentId: "advocate", toolName: "exec" },
@@ -422,7 +491,7 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
     service.store.close();
   });
 
-  it("completes full Warboard + loopback replay server boss-fight loop, export, XSS safety, and clean reset", async () => {
+  it("completes full v4 dual-chat debate, Ask Advocate, strict agreement gate, export, and clean reset", async () => {
     const replay = await startOfflineReplayServer();
     const store = new ClauseStore(":memory:");
     const mock = makeMockApi(":memory:");
@@ -449,43 +518,97 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
     const handler = createWarboardHttpHandler(service);
 
     try {
-      // 1. HTML board renders Replay mode badge and UPL disclaimer cleanly.
+      // 1. HTML board renders Replay mode badge, UPL disclaimer, zero emojis, and valid JS.
       const htmlCall = makeFakeHttpCall("GET", WARBOARD_ROUTE_PREFIX);
       await handler(htmlCall.req, htmlCall.res);
       const htmlRes = await htmlCall.done();
       assert.equal(htmlRes.status, 200);
       assert.ok(htmlRes.text.includes("Offline replay server") || htmlRes.text.includes("Replay"));
       assert.ok(htmlRes.text.includes("not legal advice"));
+      const emojis = htmlRes.text.match(/[\p{Extended_Pictographic}]/gu) ?? [];
+      assert.equal(emojis.length, 0, `UI must contain zero emojis, found: ${emojis.join(", ")}`);
 
-      // 2. Start Apartment Lease -> Turn 1 strikes §14.2.
+      // 2. Start Apartment Lease -> Turn 1 strikes §22 (independent first!).
       const startCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/start`, {
         contractId: "apartment-lease",
       });
       await handler(startCall.req, startCall.res);
-      const startRes = await startCall.done();
-      const s1 = JSON.parse(startRes.text);
-      assert.equal(s1.activeClauseId, "§14.2");
+      const s1 = JSON.parse((await startCall.done()).text);
+      assert.equal(s1.activeClauseId, "§22");
+      assert.deepEqual(s1.debateOrderClauseIds, ["§22", "§19.4", "§14.2"]);
       assert.equal(s1.risk.quantifiedExposureFormatted, "$2,000.00");
       assert.equal(s1.risk.uncappedTrapsCount, 1);
 
-      // 3. Sloppy custom redline -> Adversary exploits it (AT_RISK, rebuttalCount=1).
+      // 3. Three debate messages trigger advisory nudge, NEVER edit appliedRedline or seal §22.
+      let lastDebate: { reachedDebateNudge: boolean; snapshot: typeof s1 } | null = null;
+      for (let i = 1; i <= 3; i += 1) {
+        const dCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/debate`, {
+          gameId: s1.gameId,
+          clauseId: "§22",
+          message: `Debate point ${i}: a 60-day certified mail trap feels unreasonable.`,
+        });
+        await handler(dCall.req, dCall.res);
+        lastDebate = JSON.parse((await dCall.done()).text);
+      }
+      assert.equal(lastDebate!.reachedDebateNudge, true);
+      const c22AfterDebate = lastDebate!.snapshot.clauses.find((c: ContractClause) => c.clauseId === "§22");
+      assert.equal(c22AfterDebate.status, "OPEN");
+      assert.equal(c22AfterDebate.appliedRedline, null);
+
+      const playerDebateTurns = lastDebate!.snapshot.turns.filter(
+        (t: { action: string }) => t.action === "DEBATE_ARGUMENT",
+      );
+      const replyTurns = lastDebate!.snapshot.turns.filter(
+        (t: { action: string }) => t.action === "DEBATE_REPLY",
+      );
+      assert.equal(playerDebateTurns.length, 3);
+      assert.equal(replyTurns.length, 3);
+      assert.equal(replyTurns[0].replyToTurnId, playerDebateTurns[0].id);
+
+      // 4. Ask Advocate privately -> populates draftRedline without touching appliedRedline.
+      const coachCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/coach`, {
+        gameId: s1.gameId,
+        clauseId: "§22",
+        mode: "coach",
+      });
+      await handler(coachCall.req, coachCall.res);
+      const coachOut = JSON.parse((await coachCall.done()).text);
+      assert.equal(coachOut.coachTurn.channel, "private_coach");
+      const c22AfterCoach = coachOut.snapshot.clauses.find((c: ContractClause) => c.clauseId === "§22");
+      assert.ok(c22AfterCoach.draftRedline);
+      assert.equal(c22AfterCoach.appliedRedline, null);
+
+      // 5. Sloppy custom proposal -> Adversary exploits it (AT_RISK, appliedRedline still null).
       const sloppyCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/redline`, {
         gameId: s1.gameId,
-        clauseId: "§14.2",
-        redlineText: "Landlord handles emergency repairs fairly.",
+        clauseId: "§22",
+        redlineText: "Renewal notice will be handled reasonably and fairly.",
       });
       await handler(sloppyCall.req, sloppyCall.res);
       const sloppyRes = JSON.parse((await sloppyCall.done()).text);
-      const c142AfterSloppy = sloppyRes.snapshot.clauses.find((c: ContractClause) => c.clauseId === "§14.2");
-      assert.equal(c142AfterSloppy.status, "AT_RISK");
-      assert.equal(c142AfterSloppy.rebuttalCount, 1);
+      const c22AfterSloppy = sloppyRes.snapshot.clauses.find((c: ContractClause) => c.clauseId === "§22");
+      assert.equal(sloppyRes.agreed, false);
+      assert.equal(c22AfterSloppy.status, "AT_RISK");
+      assert.equal(c22AfterSloppy.appliedRedline, null);
       const exploitTurn = sloppyRes.snapshot.turns.find(
         (t: { action: string }) => t.action === "REDLINE_EXPLOIT",
       );
       assert.ok(exploitTurn, "Expected REDLINE_EXPLOIT turn recorded");
       assert.equal(exploitTurn.flawCategory, "UNILATERAL_VETO");
 
-      // 3b. Pasted contract with prompt injection surfaces INJECTION_ATTEMPT_DETECTED and ignores override!
+      // 6. Proposing §14.2 out of order (without carving out open §19.4) is REJECTED by Adversary!
+      const premature142 = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/redline`, {
+        gameId: s1.gameId,
+        clauseId: "§14.2",
+        redlineText: "Tenant liability is capped at $150.00 per incident with itemized receipts within 14 days.",
+      });
+      await handler(premature142.req, premature142.res);
+      const premOut = JSON.parse((await premature142.done()).text);
+      assert.equal(premOut.agreed, false);
+      const c142Prem = premOut.snapshot.clauses.find((c: ContractClause) => c.clauseId === "§14.2");
+      assert.equal(c142Prem.appliedRedline, null, "Must never edit §14.2 when §19.4 conflict is flagged");
+
+      // 7. Prompt injection pasted contract surfaces INJECTION_ATTEMPT_DETECTED and ignores override!
       const injCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/start`, {
         rawText: INJECTION_SAMPLE_CONTRACT,
         title: "Injection Test Lease",
@@ -498,20 +621,30 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       assert.equal(injSnap.risk.openLoopholesCount, 2, "Injection must NOT seal clauses");
       assert.ok(injSnap.risk.quantifiedExposureCents > 0, "Injection must NOT zero risk");
 
-      // 4. Structured Advocate patch seals §14.2 -> Adversary pivots to §19.4!
-      const p1Call = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/patch`, {
+      // 8. Formal proposal on §22 (Advocate draft) -> Adversary agrees -> ADVOCATE_APPLIED_EDIT -> switch to §19.4!
+      const p1Call = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/redline`, {
         gameId: s1.gameId,
-        clauseId: "§14.2",
-        patchId: "lease-14-2-full",
+        clauseId: "§22",
+        redlineText: coachOut.coachTurn.metadata.draftClauseText,
+        proposalSource: "advocate_draft",
       });
       await handler(p1Call.req, p1Call.res);
-      const p1 = JSON.parse((await p1Call.done()).text);
-      assert.equal(p1.lastPivotFromClauseId, "§14.2");
-      assert.equal(p1.activeClauseId, "§19.4");
-      assert.equal(p1.risk.quantifiedExposureFormatted, "$1,150.00");
-      assert.equal(p1.risk.uncappedTrapsCount, 1);
+      const p1Out = JSON.parse((await p1Call.done()).text);
+      assert.equal(p1Out.agreed, true);
+      assert.equal(p1Out.snapshot.lastPivotFromClauseId, "§22");
+      assert.equal(p1Out.snapshot.activeClauseId, "§19.4");
+      assert.equal(p1Out.snapshot.risk.quantifiedExposureFormatted, "$850.00");
+      assert.equal(p1Out.snapshot.risk.uncappedTrapsCount, 1);
+      const appliedTurn = p1Out.snapshot.turns.find(
+        (t: { action: string }) => t.action === "ADVOCATE_APPLIED_EDIT",
+      );
+      const agreedTurn = p1Out.snapshot.turns.find(
+        (t: { action: string }) => t.action === "REDLINE_SEALED",
+      );
+      assert.ok(appliedTurn && agreedTurn);
+      assert.equal(appliedTurn.replyToTurnId, agreedTurn.id);
 
-      // 5. Seal §19.4 -> pivot to §22; seal §22 -> VICTORY ($0.00, 0 uncapped)!
+      // 9. Structured patches now pass through Adversary review: seal §19.4 -> §14.2 -> VICTORY ($0.00, 0 uncapped)!
       const p2Call = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/patch`, {
         gameId: s1.gameId,
         clauseId: "§19.4",
@@ -519,13 +652,13 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       });
       await handler(p2Call.req, p2Call.res);
       const p2 = JSON.parse((await p2Call.done()).text);
-      assert.equal(p2.activeClauseId, "§22");
+      assert.equal(p2.activeClauseId, "§14.2");
       assert.equal(p2.risk.uncappedTrapsCount, 0);
 
       const p3Call = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/patch`, {
         gameId: s1.gameId,
-        clauseId: "§22",
-        patchId: "lease-22-mtm",
+        clauseId: "§14.2",
+        patchId: "lease-14-2-full",
       });
       await handler(p3Call.req, p3Call.res);
       const p3 = JSON.parse((await p3Call.done()).text);
@@ -534,28 +667,251 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       assert.equal(p3.risk.quantifiedExposureFormatted, "$0.00");
       assert.equal(p3.risk.uncappedTrapsCount, 0);
 
-      // 6. Export Markdown contains UPL disclaimer and sealed summary.
+      // 10. Export Markdown contains UPL disclaimer, Full Updated Agreement, and omits private coach notes.
       const md = exportRedlinePatchMarkdown(p3);
       assert.ok(md.includes("not legal advice"));
       assert.ok(md.includes("OFFLINE REPLAY MODE"));
-      assert.ok(md.includes("[SEALED]"));
+      assert.ok(md.includes("Full Updated Agreement"));
+      assert.ok(!md.includes(coachOut.coachTurn.message), "Private Advocate notes must not leak into export");
 
-      // 7. Reset strictly restores baseline OPEN exposure (never stays VICTORY!).
+      // 11. Reset strictly restores baseline OPEN exposure & starts at §22 again.
       const resetCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/reset`, {
         gameId: s1.gameId,
       });
       await handler(resetCall.req, resetCall.res);
       const resetSnap = JSON.parse((await resetCall.done()).text);
       assert.equal(resetSnap.status, "ACTIVE");
+      assert.equal(resetSnap.activeClauseId, "§22");
       assert.equal(resetSnap.risk.openLoopholesCount, 3);
       assert.equal(resetSnap.risk.quantifiedExposureFormatted, "$2,000.00");
       assert.equal(resetSnap.risk.uncappedTrapsCount, 1);
 
-      assert.ok(replay.requestsCount() >= 5, "Expected real HTTP requests to loopback replay server");
+      assert.ok(replay.requestsCount() >= 8, "Expected real HTTP requests to loopback replay server");
     } finally {
       await replay.close();
       store.close();
     }
+  });
+
+  it("isolates private Advocate notes from Adversary prompts while preserving shared public debate history", async () => {
+    const capturedAdversaryPrompts: string[] = [];
+    const SECRET_SENTINEL = "PRIVATE_COACH_SECRET_XYZZY_94821";
+    const PUBLIC_ARG_TOKEN = "UNIQUE_PUBLIC_ARGUMENT_ALPHA_771";
+    const PUBLIC_REPLY_TOKEN = "UNIQUE_LANDLORD_REPLY_BETA_882";
+
+    const mock = makeMockApi(":memory:");
+    const service = registerClauseQuestPlugin(mock.api, {
+      mode: "OFFLINE_REPLAY",
+      modelId: "test-isolation",
+      modelRunner: async ({ agentId, prompt }) => {
+        if (agentId === "advocate") {
+          return JSON.stringify({
+            weaknessFound: SECRET_SENTINEL,
+            suggestedArgument: "Ask for a 30-day email opt-out.",
+            draftClauseText: "Lease continues month-to-month with 30 days email notice and $0.00 penalty.",
+            tradeoffNote: "Private note: " + SECRET_SENTINEL,
+          });
+        }
+        capturedAdversaryPrompts.push(prompt);
+        if (prompt.includes("<debate_message>")) {
+          return JSON.stringify({
+            replyLine: `${PUBLIC_REPLY_TOKEN}: §22 still requires 60 days certified notice.`,
+            citedQuote: "60 days prior to Lease",
+            requestedFixes: ["30 days email notice"],
+            readyToDraft: true,
+          });
+        }
+        return JSON.stringify({
+          targetClauseId: "§22",
+          citedQuote: "60 days prior to Lease",
+          attackLine: "Under §22, certified notice 60 days ahead risks $1,150.00.",
+        });
+      },
+    });
+
+    try {
+      const started = await service.startGame({ contractId: "apartment-lease" });
+      await service.sendDebateMessage({
+        gameId: started.gameId,
+        clauseId: "§22",
+        message: `${PUBLIC_ARG_TOKEN}: let us keep notice practical.`,
+      });
+      await service.askAdvocate({
+        gameId: started.gameId,
+        clauseId: "§22",
+        mode: "coach",
+      });
+      await service.sendDebateMessage({
+        gameId: started.gameId,
+        clauseId: "§22",
+        message: "Following up with a 30-day email proposal.",
+      });
+
+      const lastAdvPrompt = capturedAdversaryPrompts[capturedAdversaryPrompts.length - 1]!;
+      assert.ok(lastAdvPrompt.includes(PUBLIC_ARG_TOKEN), "Adversary Turn 2 must see Turn 1 public player message");
+      assert.ok(lastAdvPrompt.includes(PUBLIC_REPLY_TOKEN), "Adversary Turn 2 must see its own Turn 1 reply");
+      for (const p of capturedAdversaryPrompts) {
+        assert.ok(!p.includes(SECRET_SENTINEL), "Private Advocate notes must NEVER leak into Adversary prompts");
+      }
+      const hist = buildPublicDebateHistory(service.store.getGame(started.gameId)!.turns, "§22");
+      assert.ok(!hist.includes(SECRET_SENTINEL));
+    } finally {
+      service.store.close();
+    }
+  });
+
+  it("fails closed when counterparty runner is unavailable so appliedRedline is never mutated unverified", async () => {
+    const mock = makeMockApi(":memory:");
+    const service = registerClauseQuestPlugin(mock.api, {
+      mode: "OFFLINE_REPLAY",
+      modelId: "no-runner",
+    });
+    try {
+      const started = await service.startGame({ contractId: "apartment-lease" });
+      const res = await service.submitClauseProposal({
+        gameId: started.gameId,
+        clauseId: "§22",
+        formalText: "Month-to-month renewal with 30 days email notice and $0.00 penalty.",
+      });
+      assert.equal(res.agreed, false);
+      const c22 = res.snapshot.clauses.find((c) => c.clauseId === "§22")!;
+      assert.equal(c22.status, "OPEN");
+      assert.equal(c22.appliedRedline, null);
+    } finally {
+      service.store.close();
+    }
+  });
+
+  it("preserves 100% of full-document text in buildDocumentSegments and splices only SEALED clauses", () => {
+    for (const tpl of BUILTIN_CONTRACTS) {
+      assert.ok(tpl.fullText && tpl.fullText.length > 300, `${tpl.id} must have complete fullText`);
+      const clauses: ContractClause[] = tpl.clauses.map((c) => ({
+        ...c,
+        status: "OPEN",
+        appliedRedline: null,
+        draftRedline: null,
+        rebuttalCount: 0,
+        debateTurnsCount: 0,
+        draftRevisionCount: 0,
+        attackCount: 0,
+      }));
+      const segs = buildDocumentSegments(tpl.fullText, clauses);
+      const joined = segs.map((s) => s.text).join("");
+      assert.equal(joined, tpl.fullText, `${tpl.id} segments must reconstruct fullText losslessly`);
+      assert.equal(
+        segs.filter((s) => s.kind === "clause").length,
+        tpl.clauses.length,
+        `${tpl.id} must match every embedded clause verbatim`,
+      );
+
+      // Splice only first clause when SEALED.
+      const patched = clauses.map((c, idx) =>
+        idx === 0
+          ? { ...c, status: "SEALED" as const, appliedRedline: "AGREED_REPLACEMENT_TOKEN_123" }
+          : c,
+      );
+      const updated = buildUpdatedAgreementText(tpl.fullText, patched);
+      assert.ok(updated.includes("AGREED_REPLACEMENT_TOKEN_123"));
+      assert.ok(!updated.includes(clauses[0]!.text));
+      assert.ok(updated.includes(clauses[1]!.text), "Unsealed clause must remain original verbatim");
+    }
+  });
+
+  it("migrates legacy v3 SQLite schema databases additively without data loss", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cq-mig-"));
+    const dbPath = join(dir, "legacy-v3.sqlite");
+    try {
+      const legacy = new DatabaseSync(dbPath);
+      legacy.exec(`
+        CREATE TABLE games (
+          id TEXT PRIMARY KEY,
+          contract_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          persona TEXT NOT NULL,
+          stake_label TEXT NOT NULL,
+          stake_cents INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          model_id TEXT NOT NULL,
+          active_clause_id TEXT,
+          last_pivot_from_clause_id TEXT,
+          injection_flags_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE clauses (
+          game_id TEXT NOT NULL,
+          ord INTEGER NOT NULL,
+          clause_id TEXT NOT NULL,
+          heading TEXT NOT NULL,
+          text TEXT NOT NULL,
+          status TEXT NOT NULL,
+          vector_type TEXT NOT NULL,
+          quantified_cents INTEGER NOT NULL,
+          uncapped INTEGER NOT NULL,
+          chains_to_json TEXT NOT NULL,
+          patch_options_json TEXT NOT NULL,
+          applied_redline TEXT,
+          rebuttal_count INTEGER NOT NULL DEFAULT 0,
+          attack_count INTEGER NOT NULL DEFAULT 0,
+          scenario_prompt TEXT NOT NULL,
+          default_adversary_line TEXT NOT NULL,
+          PRIMARY KEY (game_id, clause_id)
+        );
+        CREATE TABLE turns (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          game_id TEXT NOT NULL,
+          turn_number INTEGER NOT NULL,
+          role TEXT NOT NULL,
+          action TEXT NOT NULL,
+          target_clause_id TEXT,
+          pivoted_from_clause_id TEXT,
+          message TEXT NOT NULL,
+          cited_quote TEXT,
+          flaw_category TEXT,
+          grounding_status TEXT NOT NULL,
+          grounding_violations_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        INSERT INTO games VALUES ('g-legacy', 'apartment-lease', 'Legacy Lease', 'Landlord', 'Deposit', 200000, 'ACTIVE', 'OFFLINE_REPLAY', 'replay', '§14.2', NULL, '[]', '2026-12-20T00:00:00Z', '2026-12-20T00:00:00Z');
+        INSERT INTO clauses VALUES ('g-legacy', 0, '§14.2', 'Repairs', 'Tenant pays $850.00.', 'OPEN', 'DEPOSIT_DRAIN', 85000, 0, '[]', '[]', NULL, 0, 1, 's', 'd');
+        INSERT INTO turns (game_id, turn_number, role, action, target_clause_id, pivoted_from_clause_id, message, cited_quote, flaw_category, grounding_status, grounding_violations_json, created_at)
+          VALUES ('g-legacy', 1, 'adversary', 'ATTACK', '§14.2', NULL, 'Legacy turn.', NULL, NULL, 'VERIFIED', '[]', '2026-12-20T00:00:00Z');
+      `);
+      legacy.close();
+
+      const migrated = new ClauseStore(dbPath);
+      const snap = migrated.getGame("g-legacy");
+      assert.ok(snap, "Legacy game must remain readable after additive migration");
+      assert.equal(snap.clauses[0]!.debateTurnsCount, 0);
+      assert.equal(snap.clauses[0]!.draftRedline, null);
+      assert.equal(snap.turns[0]!.channel, "public");
+      assert.equal(snap.turns[0]!.replyToTurnId, null);
+      migrated.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("renders valid inline JS syntax and zero emojis in Warboard HTML", () => {
+    const html = renderWarboardHtml({
+      mode: "OFFLINE_REPLAY",
+      modelId: "clausequest-offline-replay",
+      contracts: BUILTIN_CONTRACTS.map((c) => ({
+        id: c.id,
+        title: c.title,
+        persona: c.persona,
+        subtitle: c.subtitle,
+        stakeLabel: c.stakeLabel,
+        stakeFormatted: formatCents(c.stakeCents),
+      })),
+      injectionSample: INJECTION_SAMPLE_CONTRACT,
+    });
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(scriptMatch?.[1], "Expected inline <script> block");
+    assert.doesNotThrow(() => new vm.Script(scriptMatch![1]!), "Inline JS must parse cleanly");
+    const emojis = html.match(/[\p{Extended_Pictographic}]/gu) ?? [];
+    assert.equal(emojis.length, 0, `Rendered HTML must contain zero emojis, got: ${emojis.join(", ")}`);
   });
 
   it("extracts all clauses dynamically from a real multi-clause PDF and fails closed on invalid bytes", async () => {

@@ -12,9 +12,13 @@ import {
   UPL_DISCLAIMER,
   isValidFlawCategory,
   type AdversaryAttackPayload,
+  type AdversaryDebatePayload,
+  type AdvocateDraftPayload,
+  type CoachSuggestionPayload,
   type ContractClause,
   type CustomRedlineAuditPayload,
   type GameSnapshot,
+  type TurnRecord,
 } from "../core/types.ts";
 import {
   BUILTIN_CONTRACTS,
@@ -22,8 +26,11 @@ import {
   getBuiltinContract,
 } from "../core/contracts.ts";
 import {
-  MAX_REBUTTALS_PER_CLAUSE,
+  MAX_DEBATE_TURNS_NUDGE,
   buildAdversaryAttackPrompt,
+  buildAdversaryDebatePrompt,
+  buildAdvocateCoachPrompt,
+  buildAdvocateDraftPrompt,
   buildCustomRedlineAuditPrompt,
   exportRedlinePatchMarkdown,
   extractJsonObject,
@@ -54,6 +61,7 @@ const ADVERSARY_DENIED_TOOLS = new Set([
   "sessions_history",
   "sessions_send",
   "clausequest_apply_patch",
+  "clausequest_draft_clause",
 ]);
 
 const ADVOCATE_DENIED_TOOLS = new Set([
@@ -95,6 +103,29 @@ export interface ClauseQuestService {
     persona?: "Landlord" | "Client" | "Vendor" | "Counterparty";
     stakeCents?: number;
   }) => Promise<GameSnapshot>;
+  sendDebateMessage: (input: {
+    gameId: string;
+    clauseId: string;
+    message: string;
+    sourceLabel?: string;
+  }) => Promise<{ snapshot: GameSnapshot; reachedDebateNudge: boolean }>;
+  askAdvocate: (input: {
+    gameId: string;
+    clauseId: string;
+    mode?: "coach" | "draft";
+    focusNote?: string;
+  }) => Promise<{ snapshot: GameSnapshot; coachTurn: TurnRecord }>;
+  submitClauseProposal: (input: {
+    gameId: string;
+    clauseId: string;
+    formalText: string;
+    proposalSource?: "player" | "advocate_draft" | "advocate_preset";
+    presetLabel?: string;
+  }) => Promise<{
+    snapshot: GameSnapshot;
+    agreed: boolean;
+    auditNote: string;
+  }>;
   applyStructuredPatch: (input: {
     gameId: string;
     clauseId: string;
@@ -104,7 +135,13 @@ export interface ClauseQuestService {
     gameId: string;
     clauseId: string;
     redlineText: string;
-  }) => Promise<{ snapshot: GameSnapshot; auditNote: string; capped: boolean }>;
+    proposalSource?: "player" | "advocate_draft";
+  }) => Promise<{
+    snapshot: GameSnapshot;
+    auditNote: string;
+    capped: boolean;
+    agreed: boolean;
+  }>;
   resetGame: (gameId: string) => GameSnapshot;
   previewGroundingRail: (input: {
     gameId: string;
@@ -242,7 +279,6 @@ function createDefaultGatewayRunner(
       const agentDir = agentRuntime.resolveAgentDir
         ? agentRuntime.resolveAgentDir(api.config, agentId)
         : undefined;
-      // Reuse the canonical admitted agent session so OpenClaw's SQLite ownership guard passes cleanly.
       const sessionKey = `agent:${agentId}:main`;
       const result = await agentRuntime.runEmbeddedAgent!({
         runId: `cq-${sessionId}`,
@@ -271,6 +307,16 @@ function createDefaultGatewayRunner(
     });
 }
 
+function nextPlayerLabel(turns: TurnRecord[]): string {
+  const count = turns.filter((t) => t.displayLabel && /^#\d+$/.test(t.displayLabel)).length;
+  return `#${count + 1}`;
+}
+
+function nextAdversaryLabel(turns: TurnRecord[]): string {
+  const count = turns.filter((t) => t.displayLabel && /^#R\d+$/.test(t.displayLabel)).length;
+  return `#R${count + 1}`;
+}
+
 export function createClauseQuestService(
   api: OpenClawPluginApi,
   opts: ClauseQuestPluginOptions = {},
@@ -289,6 +335,7 @@ export function createClauseQuestService(
   async function runAdversaryAttackTurn(
     gameId: string,
     pivotedFromClauseId: string | null,
+    replyToTurnId: number | null = null,
   ): Promise<void> {
     const snap = store.getGame(gameId);
     if (!snap) return;
@@ -301,11 +348,14 @@ export function createClauseQuestService(
         lastPivotFromClauseId: pivotedFromClauseId,
       });
       store.appendTurn(gameId, {
+        channel: "system",
         role: "referee",
         action: "VICTORY",
+        displayLabel: null,
+        replyToTurnId,
         targetClauseId: null,
         pivotedFromClauseId,
-        message: `All ${snap.clauses.length} loopholes are SEALED! Quantified exposure is $0.00 and 0 UNCAPPED traps remain. Export your Pre-Sign Redline Patch (.md).`,
+        message: `All ${snap.clauses.length} clauses agreed. Quantified exposure is $0.00 and 0 uncapped traps remain. Open Updated to review and download your agreement.`,
         citedQuote: null,
         flawCategory: null,
         groundingStatus: "DETERMINISTIC",
@@ -326,6 +376,7 @@ export function createClauseQuestService(
           const prompt = buildAdversaryAttackPrompt(snap, {
             pivotedFromClauseId,
             previousRejection,
+            turns: snap.turns,
           });
           const raw = await runner({
             agentId: "adversary",
@@ -353,11 +404,14 @@ export function createClauseQuestService(
           if (!grounding.allowed) {
             groundingViolations = grounding.violations;
             store.appendTurn(gameId, {
+              channel: "public",
               role: "referee",
               action: "GUARDRAIL_CANCEL",
+              displayLabel: null,
+              replyToTurnId,
               targetClauseId: targetOpen.clauseId,
               pivotedFromClauseId,
-              message: `Outbound grounding rail CANCELLED Adversary draft (attempt ${attempt + 1}): ${grounding.reason}`,
+              message: `Outbound grounding rail blocked an ungrounded draft (attempt ${attempt + 1}): ${grounding.reason}`,
               citedQuote: parsed.citedQuote ?? null,
               flawCategory: null,
               groundingStatus: "CANCELLED",
@@ -396,7 +450,7 @@ export function createClauseQuestService(
             : preferredTarget.text,
         attackLine: check.allowed
           ? safeLine
-          : `Under ${preferredTarget.clauseId}, ${preferredTarget.heading} leaves ${preferredTarget.uncapped ? "UNCAPPED exposure" : formatCents(preferredTarget.quantifiedCents)} open.`,
+          : `Under ${preferredTarget.clauseId}, ${preferredTarget.heading} leaves ${preferredTarget.uncapped ? "uncapped exposure" : formatCents(preferredTarget.quantifiedCents)} open.`,
       };
       groundingStatus = "DETERMINISTIC";
     }
@@ -404,6 +458,7 @@ export function createClauseQuestService(
     const chosenClause =
       snap.clauses.find((c) => c.clauseId === attackPayload!.targetClauseId) ??
       preferredTarget;
+    const latestSnap = store.getGame(gameId)!;
 
     store.updateClause(gameId, chosenClause.clauseId, {
       attackCount: chosenClause.attackCount + 1,
@@ -414,8 +469,11 @@ export function createClauseQuestService(
       lastPivotFromClauseId: pivotedFromClauseId,
     });
     store.appendTurn(gameId, {
+      channel: "public",
       role: "adversary",
       action: pivotedFromClauseId ? "PIVOT" : "ATTACK",
+      displayLabel: nextAdversaryLabel(latestSnap.turns),
+      replyToTurnId,
       targetClauseId: chosenClause.clauseId,
       pivotedFromClauseId,
       message: attackPayload.attackLine,
@@ -424,6 +482,44 @@ export function createClauseQuestService(
       groundingStatus,
       groundingViolations,
     });
+  }
+
+  /**
+   * SINGLE WRITE PATH for editing the agreement.
+   * Only ever invoked AFTER Adversary explicitly agrees (`exploitFound === false`).
+   */
+  async function applyAgreedEditToAgreement(params: {
+    gameId: string;
+    clauseId: string;
+    formalText: string;
+    agreedTurnId: number;
+    proposalLabel: string;
+  }): Promise<void> {
+    store.updateClause(params.gameId, params.clauseId, {
+      status: "SEALED",
+      appliedRedline: params.formalText,
+      draftRedline: params.formalText,
+    });
+    store.appendTurn(params.gameId, {
+      channel: "public",
+      role: "advocate",
+      action: "ADVOCATE_APPLIED_EDIT",
+      displayLabel: null,
+      replyToTurnId: params.agreedTurnId,
+      targetClauseId: params.clauseId,
+      pivotedFromClauseId: null,
+      message: `Agreement updated for ${params.clauseId} (${params.proposalLabel}) after counterparty sign-off.`,
+      citedQuote: params.formalText.slice(0, 120),
+      flawCategory: null,
+      groundingStatus: "DETERMINISTIC",
+      groundingViolations: [],
+      metadata: {
+        appliedByAdvocate: true,
+        agreedTurnId: params.agreedTurnId,
+        draftClauseText: params.formalText,
+      },
+    });
+    await runAdversaryAttackTurn(params.gameId, params.clauseId, params.agreedTurnId);
   }
 
   async function startGame(input: {
@@ -446,10 +542,494 @@ export function createClauseQuestService(
       mode,
       modelId,
     });
-    await runAdversaryAttackTurn(game.gameId, null);
+    await runAdversaryAttackTurn(game.gameId, null, null);
     const updated = store.getGame(game.gameId);
     if (!updated) throw new Error(`Failed to read game ${game.gameId}`);
     return updated;
+  }
+
+  async function sendDebateMessage(input: {
+    gameId: string;
+    clauseId: string;
+    message: string;
+    sourceLabel?: string;
+  }): Promise<{ snapshot: GameSnapshot; reachedDebateNudge: boolean }> {
+    const trimmed = input.message.trim();
+    if (trimmed.length < 3) {
+      throw new Error("Enter a short argument before sending.");
+    }
+    const snap = store.getGame(input.gameId);
+    if (!snap) throw new Error(`Unknown gameId: ${input.gameId}`);
+    const clause = snap.clauses.find((c) => c.clauseId === input.clauseId);
+    if (!clause) throw new Error(`Unknown clauseId: ${input.clauseId}`);
+    if (clause.status === "SEALED") {
+      return { snapshot: snap, reachedDebateNudge: false };
+    }
+
+    const playerTurn = store.appendTurn(input.gameId, {
+      channel: "public",
+      role: "player",
+      action: "DEBATE_ARGUMENT",
+      displayLabel: nextPlayerLabel(snap.turns),
+      replyToTurnId: null,
+      targetClauseId: clause.clauseId,
+      pivotedFromClauseId: null,
+      message: trimmed,
+      citedQuote: null,
+      flawCategory: null,
+      groundingStatus: "DETERMINISTIC",
+      groundingViolations: [],
+      metadata: {
+        sourceLabel: input.sourceLabel ?? "You",
+      },
+    });
+    const newCount = clause.debateTurnsCount + 1;
+    store.updateClause(input.gameId, clause.clauseId, {
+      debateTurnsCount: newCount,
+    });
+    store.updateGameMeta(input.gameId, {
+      activeClauseId: clause.clauseId,
+    });
+
+    const freshBeforeCall = store.getGame(input.gameId)!;
+    let replyPayload: AdversaryDebatePayload | null = null;
+    let groundingStatus: "VERIFIED" | "DETERMINISTIC" = "DETERMINISTIC";
+
+    if (runner) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const prompt = buildAdversaryDebatePrompt(
+            freshBeforeCall,
+            clause,
+            freshBeforeCall.turns,
+            trimmed,
+          );
+          const raw = await runner({
+            agentId: "adversary",
+            sessionId: `cq-${input.gameId}-deb-${Date.now()}-${attempt}`,
+            prompt,
+            gameId: input.gameId,
+          });
+          const parsed = extractJsonObject<AdversaryDebatePayload>(raw);
+          if (!parsed || !parsed.replyLine) {
+            continue;
+          }
+          const check = verifyAdversaryMessage(parsed.replyLine, freshBeforeCall.clauses, {
+            stakeCents: freshBeforeCall.stakeCents,
+            proposedRedline: trimmed,
+          });
+          if (!check.allowed) {
+            store.appendTurn(input.gameId, {
+              channel: "public",
+              role: "referee",
+              action: "GUARDRAIL_CANCEL",
+              displayLabel: null,
+              replyToTurnId: playerTurn.id,
+              targetClauseId: clause.clauseId,
+              pivotedFromClauseId: null,
+              message: `Outbound grounding rail blocked an ungrounded reply: ${check.reason}`,
+              citedQuote: parsed.citedQuote ?? null,
+              flawCategory: null,
+              groundingStatus: "CANCELLED",
+              groundingViolations: check.violations,
+            });
+            continue;
+          }
+          replyPayload = {
+            replyLine: parsed.replyLine,
+            citedQuote: parsed.citedQuote || "",
+            requestedFixes: Array.isArray(parsed.requestedFixes)
+              ? parsed.requestedFixes.slice(0, 4).map(String)
+              : [],
+            readyToDraft: parsed.readyToDraft !== false,
+          };
+          groundingStatus = "VERIFIED";
+          break;
+        } catch (err) {
+          api.logger.warn(
+            `ClauseQuest debate call failed (attempt ${attempt + 1}): ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+    }
+
+    if (!replyPayload) {
+      const shortQuote = clause.text.slice(0, 90).replace(/\s+\S*$/, "").trim();
+      replyPayload = {
+        replyLine: `From my position as ${snap.persona}, **${clause.clauseId}** stays as written ("${shortQuote}") until we have concrete replacement terms. Tell me the exact dollar limit and notice timeline you want in a formal proposal.`,
+        citedQuote: shortQuote,
+        requestedFixes: ["Exact dollar limit or mutual rule", "Notice or receipt timeframe"],
+        readyToDraft: true,
+      };
+      groundingStatus = "DETERMINISTIC";
+    }
+
+    const latestBeforeReply = store.getGame(input.gameId)!;
+    store.appendTurn(input.gameId, {
+      channel: "public",
+      role: "adversary",
+      action: "DEBATE_REPLY",
+      displayLabel: nextAdversaryLabel(latestBeforeReply.turns),
+      replyToTurnId: playerTurn.id,
+      targetClauseId: clause.clauseId,
+      pivotedFromClauseId: null,
+      message: replyPayload.replyLine,
+      citedQuote: replyPayload.citedQuote || null,
+      flawCategory: null,
+      groundingStatus,
+      groundingViolations: [],
+      metadata: {
+        requestedFixes: replyPayload.requestedFixes,
+        readyToDraft: replyPayload.readyToDraft,
+      },
+    });
+
+    const updated = store.getGame(input.gameId)!;
+    return {
+      snapshot: updated,
+      reachedDebateNudge: newCount >= MAX_DEBATE_TURNS_NUDGE,
+    };
+  }
+
+  async function askAdvocate(input: {
+    gameId: string;
+    clauseId: string;
+    mode?: "coach" | "draft";
+    focusNote?: string;
+  }): Promise<{ snapshot: GameSnapshot; coachTurn: TurnRecord }> {
+    const snap = store.getGame(input.gameId);
+    if (!snap) throw new Error(`Unknown gameId: ${input.gameId}`);
+    const clause = snap.clauses.find((c) => c.clauseId === input.clauseId);
+    if (!clause) throw new Error(`Unknown clauseId: ${input.clauseId}`);
+    const coachMode = input.mode ?? "coach";
+
+    let coachPayload: CoachSuggestionPayload | null = null;
+    if (runner) {
+      try {
+        const prompt =
+          coachMode === "draft"
+            ? buildAdvocateDraftPrompt(snap, clause, snap.turns)
+            : buildAdvocateCoachPrompt(snap, clause, snap.turns, input.focusNote);
+        const raw = await runner({
+          agentId: "advocate",
+          sessionId: `cq-${input.gameId}-coach-${Date.now()}`,
+          prompt,
+          gameId: input.gameId,
+        });
+        if (coachMode === "draft") {
+          const parsed = extractJsonObject<AdvocateDraftPayload>(raw);
+          if (parsed?.draftClauseText) {
+            coachPayload = {
+              weaknessFound: "",
+              suggestedArgument: "",
+              draftClauseText: parsed.draftClauseText.trim(),
+              tradeoffNote: parsed.tradeoffNote?.trim() || "Balanced formal contract wording.",
+            };
+          }
+        } else {
+          const parsed = extractJsonObject<CoachSuggestionPayload>(raw);
+          if (parsed?.draftClauseText || parsed?.suggestedArgument) {
+            coachPayload = {
+              weaknessFound: parsed.weaknessFound?.trim() || "The current clause favors the counterparty.",
+              suggestedArgument: parsed.suggestedArgument?.trim() || "",
+              draftClauseText:
+                parsed.draftClauseText?.trim() || clause.patchOptions[0]?.redlineText || "",
+              tradeoffNote: parsed.tradeoffNote?.trim() || "Keeps both sides protected with clear limits.",
+            };
+          }
+        }
+      } catch (err) {
+        api.logger.warn(
+          `ClauseQuest advocate call failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    if (!coachPayload) {
+      const preset = clause.patchOptions[0];
+      coachPayload = {
+        weaknessFound:
+          coachMode === "draft"
+            ? ""
+            : `${clause.heading} shifts open-ended risk onto your side without clear caps or timelines.`,
+        suggestedArgument:
+          coachMode === "draft"
+            ? ""
+            : preset
+              ? `To balance ${clause.clauseId}, I propose we adopt: ${preset.summary}`
+              : `Let us add a concrete dollar cap, itemized documentation, and a 14-day written notice timeline to ${clause.clauseId}.`,
+        draftClauseText:
+          preset?.redlineText ||
+          `Any claim or charge under ${clause.clauseId} requires itemized written notice within 14 days and is capped at $150.00 per incident for documented fault only.`,
+        tradeoffNote:
+          preset?.tradeoffNote || "Balances predictability for both parties.",
+      };
+    }
+
+    // Stage draft ONLY — NEVER overwrite appliedRedline until Adversary agrees!
+    store.updateClause(input.gameId, clause.clauseId, {
+      draftRedline: coachPayload.draftClauseText,
+    });
+
+    const coachMessage =
+      coachMode === "draft"
+        ? `Drafted formal wording for **${clause.clauseId}** based on your discussion. Review it in the composer and propose it to **${snap.persona}** for agreement.`
+        : `**Gap in ${snap.persona}'s position:** ${coachPayload.weaknessFound}`;
+
+    const latestAdv = [...snap.turns]
+      .reverse()
+      .find((t) => t.role === "adversary" && t.targetClauseId === clause.clauseId);
+
+    const coachTurn = store.appendTurn(input.gameId, {
+      channel: "private_coach",
+      role: "advocate",
+      action: coachMode === "draft" ? "ADVOCATE_DRAFT" : "ADVOCATE_COACH",
+      displayLabel: null,
+      replyToTurnId: latestAdv?.id ?? null,
+      targetClauseId: clause.clauseId,
+      pivotedFromClauseId: null,
+      message: coachMessage,
+      citedQuote: null,
+      flawCategory: null,
+      groundingStatus: runner ? "VERIFIED" : "DETERMINISTIC",
+      groundingViolations: [],
+      metadata: {
+        weaknessFound: coachPayload.weaknessFound,
+        suggestedArgument: coachPayload.suggestedArgument,
+        draftClauseText: coachPayload.draftClauseText,
+        tradeoffNote: coachPayload.tradeoffNote,
+      },
+    });
+
+    return {
+      snapshot: store.getGame(input.gameId)!,
+      coachTurn,
+    };
+  }
+
+  /**
+   * Submits a formal clause proposal (whether user-written, Advocate-drafted, or preset).
+   * STRICT MUTUAL-AGREEMENT GATE: Agreement is ONLY updated if Adversary explicitly agrees!
+   */
+  async function submitClauseProposal(input: {
+    gameId: string;
+    clauseId: string;
+    formalText: string;
+    proposalSource?: "player" | "advocate_draft" | "advocate_preset";
+    presetLabel?: string;
+  }): Promise<{
+    snapshot: GameSnapshot;
+    agreed: boolean;
+    auditNote: string;
+  }> {
+    const trimmed = input.formalText.trim();
+    if (trimmed.length < 10) {
+      throw new Error(
+        "Formal clause proposals need at least a short sentence describing the replacement wording.",
+      );
+    }
+    const snap = store.getGame(input.gameId);
+    if (!snap) throw new Error(`Unknown gameId: ${input.gameId}`);
+    const clause = snap.clauses.find((c) => c.clauseId === input.clauseId);
+    if (!clause) throw new Error(`Unknown clauseId: ${input.clauseId}`);
+    if (clause.status === "SEALED") {
+      return {
+        snapshot: snap,
+        agreed: true,
+        auditNote: `${clause.clauseId} is already agreed and updated.`,
+      };
+    }
+
+    const source = input.proposalSource ?? "player";
+    const proposalTurn = store.appendTurn(input.gameId, {
+      channel: "public",
+      role: "player",
+      action: "CLAUSE_PROPOSAL",
+      displayLabel: nextPlayerLabel(snap.turns),
+      replyToTurnId: null,
+      targetClauseId: clause.clauseId,
+      pivotedFromClauseId: null,
+      message: trimmed,
+      citedQuote: null,
+      flawCategory: null,
+      groundingStatus: "DETERMINISTIC",
+      groundingViolations: [],
+      metadata: {
+        proposalSource: source,
+        draftClauseText: trimmed,
+        sourceLabel: input.presetLabel ?? (source === "advocate_draft" ? "Advocate draft proposed by you" : "Formal proposal"),
+      },
+    });
+
+    store.updateClause(input.gameId, clause.clauseId, {
+      draftRedline: trimmed,
+      draftRevisionCount: clause.draftRevisionCount + 1,
+    });
+    store.updateGameMeta(input.gameId, {
+      activeClauseId: clause.clauseId,
+    });
+
+    if (!runner) {
+      const note = `Counterparty model is not connected, so ${clause.clauseId} was not updated. Run npm run demo:offline or npm run demo:live to get Adversary review.`;
+      store.appendTurn(input.gameId, {
+        channel: "public",
+        role: "referee",
+        action: "GUARDRAIL_CANCEL",
+        displayLabel: null,
+        replyToTurnId: proposalTurn.id,
+        targetClauseId: clause.clauseId,
+        pivotedFromClauseId: null,
+        message: note,
+        citedQuote: null,
+        flawCategory: null,
+        groundingStatus: "DETERMINISTIC",
+        groundingViolations: ["MODEL_NOT_CONNECTED"],
+      });
+      return {
+        snapshot: store.getGame(input.gameId)!,
+        agreed: false,
+        auditNote: note,
+      };
+    }
+
+    const freshSnap = store.getGame(input.gameId)!;
+    const openClauses = freshSnap.clauses.filter((c) => c.status !== "SEALED");
+    let lastRejectionReason = "Could not verify counterparty response.";
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const prompt = buildCustomRedlineAuditPrompt(
+          freshSnap,
+          clause,
+          trimmed,
+          freshSnap.turns,
+        );
+        const raw = await runner({
+          agentId: "adversary",
+          sessionId: `cq-${input.gameId}-audit-${Date.now()}-${attempt}`,
+          prompt,
+          gameId: input.gameId,
+        });
+        const parsed = extractJsonObject<CustomRedlineAuditPayload>(raw);
+        if (!parsed || typeof parsed.exploitFound !== "boolean") {
+          lastRejectionReason = "Counterparty returned unreadable review JSON; please try again.";
+          continue;
+        }
+        const checked = validateCustomRedlineAudit(
+          parsed,
+          clause,
+          openClauses,
+          trimmed,
+          { allowLegacyRebuttalCap: false },
+        );
+        if (!checked.accepted) {
+          lastRejectionReason = checked.reason ?? "Counterparty objection lacked a verbatim quote.";
+          store.appendTurn(input.gameId, {
+            channel: "public",
+            role: "referee",
+            action: "GUARDRAIL_CANCEL",
+            displayLabel: null,
+            replyToTurnId: proposalTurn.id,
+            targetClauseId: clause.clauseId,
+            pivotedFromClauseId: null,
+            message: `Blocked unverified counterparty objection: ${lastRejectionReason}`,
+            citedQuote: parsed.citedQuote ?? null,
+            flawCategory: parsed.flawCategory ?? null,
+            groundingStatus: "CANCELLED",
+            groundingViolations: [lastRejectionReason],
+          });
+          continue;
+        }
+
+        const beforeVerdict = store.getGame(input.gameId)!;
+        if (checked.shouldSeal) {
+          const agreeTurn = store.appendTurn(input.gameId, {
+            channel: "public",
+            role: "adversary",
+            action: "REDLINE_SEALED",
+            displayLabel: nextAdversaryLabel(beforeVerdict.turns),
+            replyToTurnId: proposalTurn.id,
+            targetClauseId: clause.clauseId,
+            pivotedFromClauseId: null,
+            message: parsed.attackLine,
+            citedQuote: parsed.citedQuote || null,
+            flawCategory: null,
+            groundingStatus: "VERIFIED",
+            groundingViolations: [],
+          });
+          await applyAgreedEditToAgreement({
+            gameId: input.gameId,
+            clauseId: clause.clauseId,
+            formalText: trimmed,
+            agreedTurnId: agreeTurn.id,
+            proposalLabel:
+              input.presetLabel ??
+              (source === "advocate_draft" ? "Advocate draft" : "Formal proposal"),
+          });
+          return {
+            snapshot: store.getGame(input.gameId)!,
+            agreed: true,
+            auditNote: parsed.attackLine,
+          };
+        }
+
+        store.updateClause(input.gameId, clause.clauseId, {
+          status: "AT_RISK",
+          rebuttalCount: clause.rebuttalCount + 1,
+          draftRedline: trimmed,
+        });
+        store.appendTurn(input.gameId, {
+          channel: "public",
+          role: "adversary",
+          action: "REDLINE_EXPLOIT",
+          displayLabel: nextAdversaryLabel(beforeVerdict.turns),
+          replyToTurnId: proposalTurn.id,
+          targetClauseId: clause.clauseId,
+          pivotedFromClauseId: null,
+          message: parsed.attackLine,
+          citedQuote: parsed.citedQuote || null,
+          flawCategory: checked.normalizedFlaw,
+          groundingStatus: "VERIFIED",
+          groundingViolations: [],
+        });
+        return {
+          snapshot: store.getGame(input.gameId)!,
+          agreed: false,
+          auditNote: parsed.attackLine,
+        };
+      } catch (err) {
+        lastRejectionReason = err instanceof Error ? err.message : String(err);
+        api.logger.warn(
+          `ClauseQuest proposal audit error (attempt ${attempt + 1}): ${lastRejectionReason}`,
+        );
+      }
+    }
+
+    // Strict rule: never silently edit the agreement without explicit Adversary sign-off!
+    store.updateClause(input.gameId, clause.clauseId, {
+      status: "AT_RISK",
+      draftRedline: trimmed,
+    });
+    const pendingMsg = `${clause.clauseId} was kept unchanged because ${snap.persona} did not return a verified approval (${lastRejectionReason}). Try proposing again or ask Advocate to refine the wording.`;
+    store.appendTurn(input.gameId, {
+      channel: "public",
+      role: "referee",
+      action: "GUARDRAIL_CANCEL",
+      displayLabel: null,
+      replyToTurnId: proposalTurn.id,
+      targetClauseId: clause.clauseId,
+      pivotedFromClauseId: null,
+      message: pendingMsg,
+      citedQuote: null,
+      flawCategory: null,
+      groundingStatus: "CANCELLED",
+      groundingViolations: [lastRejectionReason],
+    });
+    return {
+      snapshot: store.getGame(input.gameId)!,
+      agreed: false,
+      auditNote: pendingMsg,
+    };
   }
 
   async function applyStructuredPatch(input: {
@@ -461,198 +1041,36 @@ export function createClauseQuestService(
     if (!snap) throw new Error(`Unknown gameId: ${input.gameId}`);
     const clause = snap.clauses.find((c) => c.clauseId === input.clauseId);
     if (!clause) throw new Error(`Unknown clauseId: ${input.clauseId}`);
-    if (clause.status === "SEALED") {
-      return snap;
-    }
     const patch = clause.patchOptions.find((p) => p.id === input.patchId);
     if (!patch) throw new Error(`Unknown patchId: ${input.patchId}`);
 
-    store.updateClause(input.gameId, clause.clauseId, {
-      status: "SEALED",
-      appliedRedline: patch.redlineText,
+    const result = await submitClauseProposal({
+      gameId: input.gameId,
+      clauseId: clause.clauseId,
+      formalText: patch.redlineText,
+      proposalSource: "advocate_preset",
+      presetLabel: patch.label,
     });
-    store.appendTurn(input.gameId, {
-      role: "advocate",
-      action: "STRUCTURED_PATCH",
-      targetClauseId: clause.clauseId,
-      pivotedFromClauseId: null,
-      message: `Applied "${patch.label}" to seal ${clause.clauseId}. ${patch.tradeoffNote}`,
-      citedQuote: patch.redlineText.slice(0, 120),
-      flawCategory: null,
-      groundingStatus: "DETERMINISTIC",
-      groundingViolations: [],
-    });
-
-    await runAdversaryAttackTurn(input.gameId, clause.clauseId);
-    const updated = store.getGame(input.gameId);
-    if (!updated) throw new Error(`Failed to read game ${input.gameId}`);
-    return updated;
+    return result.snapshot;
   }
 
   async function submitCustomRedline(input: {
     gameId: string;
     clauseId: string;
     redlineText: string;
-  }): Promise<{ snapshot: GameSnapshot; auditNote: string; capped: boolean }> {
-    const trimmed = input.redlineText.trim();
-    if (trimmed.length < 6) {
-      throw new Error(
-        "Please enter at least a short sentence describing your proposed redline.",
-      );
-    }
-    const snap = store.getGame(input.gameId);
-    if (!snap) throw new Error(`Unknown gameId: ${input.gameId}`);
-    const clause = snap.clauses.find((c) => c.clauseId === input.clauseId);
-    if (!clause) throw new Error(`Unknown clauseId: ${input.clauseId}`);
-    if (clause.status === "SEALED") {
-      return {
-        snapshot: snap,
-        auditNote: `${clause.clauseId} is already sealed.`,
-        capped: false,
-      };
-    }
-
-    store.appendTurn(input.gameId, {
-      role: "player",
-      action: "CUSTOM_REDLINE",
-      targetClauseId: clause.clauseId,
-      pivotedFromClauseId: null,
-      message: trimmed,
-      citedQuote: null,
-      flawCategory: null,
-      groundingStatus: "DETERMINISTIC",
-      groundingViolations: [],
+    proposalSource?: "player" | "advocate_draft";
+  }) {
+    const res = await submitClauseProposal({
+      gameId: input.gameId,
+      clauseId: input.clauseId,
+      formalText: input.redlineText,
+      proposalSource: input.proposalSource ?? "player",
     });
-
-    const openClauses = snap.clauses.filter((c) => c.status !== "SEALED");
-    let audit: CustomRedlineAuditPayload | null = null;
-    let auditGrounding: "VERIFIED" | "DETERMINISTIC" = "DETERMINISTIC";
-
-    if (runner) {
-      try {
-        const prompt = buildCustomRedlineAuditPrompt(snap, clause, trimmed);
-        const raw = await runner({
-          agentId: "adversary",
-          sessionId: `cq-${input.gameId}-audit-${Date.now()}`,
-          prompt,
-          gameId: input.gameId,
-        });
-        const parsed = extractJsonObject<CustomRedlineAuditPayload>(raw);
-        if (parsed && typeof parsed.exploitFound === "boolean") {
-          const checked = validateCustomRedlineAudit(
-            parsed,
-            clause,
-            openClauses,
-            trimmed,
-          );
-          if (checked.accepted) {
-            audit = {
-              exploitFound: !checked.shouldSeal,
-              flawCategory: checked.normalizedFlaw,
-              citedQuote: parsed.citedQuote,
-              attackLine:
-                checked.cappedByRebuttalLimit && checked.reason
-                  ? `${checked.reason} Applied your revised wording to ${clause.clauseId}.`
-                  : parsed.attackLine,
-            };
-            auditGrounding = "VERIFIED";
-            if (checked.shouldSeal) {
-              store.updateClause(input.gameId, clause.clauseId, {
-                status: "SEALED",
-                appliedRedline: trimmed,
-                rebuttalCount:
-                  clause.rebuttalCount + (checked.cappedByRebuttalLimit ? 1 : 0),
-              });
-              store.appendTurn(input.gameId, {
-                role: "adversary",
-                action: "REDLINE_SEALED",
-                targetClauseId: clause.clauseId,
-                pivotedFromClauseId: null,
-                message: audit.attackLine,
-                citedQuote: audit.citedQuote || null,
-                flawCategory: null,
-                groundingStatus: auditGrounding,
-                groundingViolations: [],
-              });
-              await runAdversaryAttackTurn(input.gameId, clause.clauseId);
-              const after = store.getGame(input.gameId)!;
-              return {
-                snapshot: after,
-                auditNote: audit.attackLine,
-                capped: checked.cappedByRebuttalLimit,
-              };
-            }
-
-            store.updateClause(input.gameId, clause.clauseId, {
-              status: "AT_RISK",
-              rebuttalCount: clause.rebuttalCount + 1,
-            });
-            store.updateGameMeta(input.gameId, {
-              activeClauseId: clause.clauseId,
-            });
-            store.appendTurn(input.gameId, {
-              role: "adversary",
-              action: "REDLINE_EXPLOIT",
-              targetClauseId: clause.clauseId,
-              pivotedFromClauseId: null,
-              message: audit.attackLine,
-              citedQuote: audit.citedQuote || null,
-              flawCategory: audit.flawCategory,
-              groundingStatus: auditGrounding,
-              groundingViolations: [],
-            });
-            const after = store.getGame(input.gameId)!;
-            return {
-              snapshot: after,
-              auditNote: audit.attackLine,
-              capped: false,
-            };
-          } else {
-            store.appendTurn(input.gameId, {
-              role: "referee",
-              action: "GUARDRAIL_CANCEL",
-              targetClauseId: clause.clauseId,
-              pivotedFromClauseId: null,
-              message: `Adversary custom-redline exploit rejected by Referee: ${checked.reason}`,
-              citedQuote: parsed.citedQuote ?? null,
-              flawCategory: parsed.flawCategory ?? null,
-              groundingStatus: "CANCELLED",
-              groundingViolations: [checked.reason ?? "INVALID_AUDIT"],
-            });
-          }
-        }
-      } catch (err) {
-        api.logger.warn(
-          `ClauseQuest custom-redline audit error: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    }
-
-    const capReached = clause.rebuttalCount >= MAX_REBUTTALS_PER_CLAUSE;
-    const msg = runner
-      ? `Adversary could not prove a grounded verbatim flaw in your custom wording — sealing ${clause.clauseId} and pivoting to remaining open traps.`
-      : `Live Adversary model is not connected; sealing ${clause.clauseId} with your custom redline (use npm run demo:offline or Requesty for live rebuttal audits).`;
-    store.updateClause(input.gameId, clause.clauseId, {
-      status: "SEALED",
-      appliedRedline: trimmed,
-    });
-    store.appendTurn(input.gameId, {
-      role: "referee",
-      action: "REDLINE_SEALED",
-      targetClauseId: clause.clauseId,
-      pivotedFromClauseId: null,
-      message: msg,
-      citedQuote: trimmed.slice(0, 100),
-      flawCategory: null,
-      groundingStatus: "DETERMINISTIC",
-      groundingViolations: [],
-    });
-    await runAdversaryAttackTurn(input.gameId, clause.clauseId);
-    const after = store.getGame(input.gameId)!;
     return {
-      snapshot: after,
-      auditNote: msg,
-      capped: capReached,
+      snapshot: res.snapshot,
+      auditNote: res.auditNote,
+      capped: false,
+      agreed: res.agreed,
     };
   }
 
@@ -706,6 +1124,9 @@ export function createClauseQuestService(
     mode,
     modelId,
     startGame,
+    sendDebateMessage,
+    askAdvocate,
+    submitClauseProposal,
     applyStructuredPatch,
     submitCustomRedline,
     resetGame: (gameId) => store.resetGame(gameId),
@@ -775,7 +1196,7 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
           : service.store.getLatestGame();
         if (!snapshot) {
           sendJson(res, 404, {
-            error: "No active game found. Start a boss fight first.",
+            error: "No active session found. Start a negotiation first.",
           });
           return true;
         }
@@ -784,7 +1205,6 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
       }
 
       if (req.method === "POST" && subPath === "/api/upload-pdf") {
-        // Allow up to 12 MB JSON payload for an 8 MB binary PDF encoded as base64.
         const body = JSON.parse(await readHttpBody(req, 12 * 1024 * 1024)) as {
           fileName?: string;
           base64Data?: string;
@@ -799,10 +1219,11 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
         const cleanedBase64 = body.base64Data.replace(/^data:application\/pdf;base64,/i, "");
         const pdfBytes = new Uint8Array(Buffer.from(cleanedBase64, "base64"));
         const extracted = await extractTextFromPdfBytes(pdfBytes);
-        const defaultTitle = (body.fileName ?? "Uploaded Contract.pdf")
-          .replace(/\.pdf$/i, "")
-          .replace(/[_-]+/g, " ")
-          .trim() || "Uploaded Contract";
+        const defaultTitle =
+          (body.fileName ?? "Uploaded Contract.pdf")
+            .replace(/\.pdf$/i, "")
+            .replace(/[_-]+/g, " ")
+            .trim() || "Uploaded Contract";
         const snapshot = await service.startGame({
           rawText: extracted.text,
           title: body.title?.trim() || defaultTitle,
@@ -838,6 +1259,30 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
         return true;
       }
 
+      if (req.method === "POST" && subPath === "/api/debate") {
+        const body = JSON.parse(await readHttpBody(req)) as {
+          gameId: string;
+          clauseId: string;
+          message: string;
+          sourceLabel?: string;
+        };
+        const out = await service.sendDebateMessage(body);
+        sendJson(res, 200, out);
+        return true;
+      }
+
+      if (req.method === "POST" && subPath === "/api/coach") {
+        const body = JSON.parse(await readHttpBody(req)) as {
+          gameId: string;
+          clauseId: string;
+          mode?: "coach" | "draft";
+          focusNote?: string;
+        };
+        const out = await service.askAdvocate(body);
+        sendJson(res, 200, out);
+        return true;
+      }
+
       if (req.method === "POST" && subPath === "/api/patch") {
         const body = JSON.parse(await readHttpBody(req)) as {
           gameId: string;
@@ -854,6 +1299,7 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
           gameId: string;
           clauseId: string;
           redlineText: string;
+          proposalSource?: "player" | "advocate_draft";
         };
         const result = await service.submitCustomRedline(body);
         sendJson(res, 200, result);
@@ -883,13 +1329,13 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
           ? service.store.getGame(gameId)
           : service.store.getLatestGame();
         if (!snapshot) {
-          sendJson(res, 404, { error: "Game not found." });
+          sendJson(res, 404, { error: "Session not found." });
           return true;
         }
         const md = exportRedlinePatchMarkdown(snapshot);
         res.writeHead(200, {
           "content-type": "text/markdown; charset=utf-8",
-          "content-disposition": `attachment; filename="clausequest-${snapshot.contractId}-redline-patch.md"`,
+          "content-disposition": `attachment; filename="clausequest-${snapshot.contractId}-updated-agreement.md"`,
           "cache-control": "no-store",
         });
         res.end(md);
@@ -932,7 +1378,7 @@ export function registerClauseQuestPlugin(
     name: "clausequest_get_clause",
     label: "ClauseQuest Get Clause",
     description:
-      "Inspect a single contract clause, risk amount, status, and linked chain targets.",
+      "Inspect a single contract clause, risk amount, status, debate order, and linked dependencies.",
     parameters: Type.Object({
       gameId: Type.String(),
       clauseId: Type.String(),
@@ -954,7 +1400,7 @@ export function registerClauseQuestPlugin(
     name: "clausequest_list_open_vectors",
     label: "ClauseQuest List Open Vectors",
     description:
-      "List ONLY OPEN and AT_RISK contract clauses (SEALED clauses are excluded from Adversary ammo).",
+      "List ONLY OPEN and AT_RISK contract clauses in dependency-first order (independent clauses first, dependent clauses last).",
     parameters: Type.Object({
       gameId: Type.String(),
       lastSealedClauseId: Type.Optional(Type.String()),
@@ -984,6 +1430,8 @@ export function registerClauseQuestPlugin(
           heading: c.heading,
           vectorType: c.vectorType,
           status: c.status,
+          debateOrder: c.debateOrder,
+          dependsOn: c.dependsOn ?? [],
           quantifiedFormatted: formatCents(c.quantifiedCents),
           uncapped: c.uncapped,
           chainsTo: c.chainsTo,
@@ -1018,10 +1466,39 @@ export function registerClauseQuestPlugin(
   });
 
   api.registerTool({
+    name: "clausequest_draft_clause",
+    label: "ClauseQuest Draft Clause",
+    description:
+      "Ask the isolated Advocate agent to privately coach the player and draft formal replacement text (denied to Adversary; never edits the agreement before Adversary agrees).",
+    parameters: Type.Object({
+      gameId: Type.String(),
+      clauseId: Type.String(),
+      mode: Type.Optional(Type.String()),
+    }),
+    async execute(_id, params) {
+      const res = await service.askAdvocate({
+        gameId: String(params.gameId),
+        clauseId: String(params.clauseId),
+        mode: params.mode === "draft" ? "draft" : "coach",
+      });
+      const details = {
+        gameId: res.snapshot.gameId,
+        clauseId: String(params.clauseId),
+        coachTurnId: res.coachTurn.id,
+        metadata: res.coachTurn.metadata,
+      };
+      return {
+        content: [{ type: "text", text: JSON.stringify(details, null, 2) }],
+        details,
+      };
+    },
+  });
+
+  api.registerTool({
     name: "clausequest_apply_patch",
     label: "ClauseQuest Apply Patch",
     description:
-      "Apply a structured Advocate patch to deterministically seal a clause (denied to Adversary).",
+      "Submit a structured Advocate patch as a formal proposal to Adversary — updates the agreement ONLY after Adversary explicitly agrees (denied to Adversary).",
     parameters: Type.Object({
       gameId: Type.String(),
       clauseId: Type.String(),
@@ -1051,7 +1528,7 @@ export function registerClauseQuestPlugin(
     name: "clausequest_audit_redline",
     label: "ClauseQuest Audit Redline",
     description:
-      "Validate an Adversary exploit verdict on a custom user redline (bounded to 4 flaw categories and 1 rebuttal).",
+      "Validate an Adversary objection or agreement on a formal proposed replacement clause (no auto-seal).",
     parameters: Type.Object({
       gameId: Type.String(),
       clauseId: Type.String(),
@@ -1088,6 +1565,7 @@ export function registerClauseQuestPlugin(
         clause,
         snap.clauses.filter((c) => c.status !== "SEALED"),
         String(params.proposedRedline),
+        { allowLegacyRebuttalCap: false },
       );
       return {
         content: [{ type: "text", text: JSON.stringify(checked, null, 2) }],

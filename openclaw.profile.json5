@@ -40,7 +40,8 @@
             "browser",
             "sessions_history",
             "sessions_send",
-            "clausequest_apply_patch"
+            "clausequest_apply_patch",
+            "clausequest_draft_clause"
           ],
           allow: [
             "clausequest_get_clause",
@@ -71,6 +72,7 @@
             "clausequest_get_clause",
             "clausequest_list_open_vectors",
             "clausequest_verify_citation",
+            "clausequest_draft_clause",
             "clausequest_apply_patch"
           ]
         }
