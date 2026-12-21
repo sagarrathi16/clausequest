@@ -993,6 +993,53 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       svcReplay.store.close();
     }
 
+    // 3c. Hallucinated $ or fake § inside submitClauseProposal's attackLine must be blocked on BOTH exploitFound=true and false!
+    for (const exploitFlag of [false, true]) {
+      const mockHall = makeMockApi(":memory:");
+      let callNum = 0;
+      const svcHall = registerClauseQuestPlugin(mockHall.api, {
+        mode: "LIVE_REQUESTY",
+        modelId: "requesty/requesty-free",
+        modelRunner: async ({ prompt }) => {
+          if (!prompt.includes("<proposed_redline>")) {
+            return JSON.stringify({
+              targetClauseId: "§22",
+              citedQuote: "60 days prior to Lease",
+              attackLine: "Under §22, certified notice risks $1,150.00.",
+            });
+          }
+          callNum += 1;
+          return JSON.stringify({
+            exploitFound: exploitFlag,
+            flawCategory: exploitFlag ? "UNCAPPED_COST" : null,
+            citedQuote: "30 days email notice",
+            attackLine: "Under §99.1, you still owe $9,999.00 on this clause.",
+          });
+        },
+      });
+      try {
+        const sh = await svcHall.startGame({ contractId: "apartment-lease" });
+        const out = await svcHall.submitClauseProposal({
+          gameId: sh.gameId,
+          clauseId: "§22",
+          formalText: "Month-to-month renewal with 30 days email notice and $0.00 penalty.",
+        });
+        assert.equal(out.agreed, false, `Hallucinated attackLine (exploitFound=${exploitFlag}) must NOT seal`);
+        assert.ok(callNum >= 2, "Expected retry after grounding block on attackLine");
+        assert.equal(
+          out.snapshot.turns.some((t) => t.groundingStatus === "VERIFIED" && t.message.includes("§99.1")),
+          false,
+          "Hallucinated §99.1/$9,999.00 must NEVER be stamped VERIFIED",
+        );
+        assert.ok(
+          out.snapshot.turns.some((t) => t.action === "GUARDRAIL_CANCEL" && t.message.includes("UNKNOWN_CLAUSE_ID")),
+          "Expected GUARDRAIL_CANCEL recording the blocked attackLine",
+        );
+      } finally {
+        svcHall.store.close();
+      }
+    }
+
     // 4. Uploaded contracts never receive hardcoded patchOptions, fake $2,000 stake, or fake sequential chainsTo.
     const nonUsd = parseContractText(
       `§1. Delivery\nContractor delivers the web app within 30 days.\n\n§2. Confidentiality\nBoth sides keep pricing confidential for 2 years.`,

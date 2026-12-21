@@ -1148,6 +1148,22 @@ export function createClauseQuestService(
           lastApiErr = null;
           continue;
         }
+        const lineCheck = verifyAdversaryMessage(parsed.attackLine, snap.clauses, {
+          stakeCents: snap.stakeCents,
+          proposedRedline: trimmed,
+        });
+        if (!lineCheck.allowed) {
+          lastRejectionReason =
+            lineCheck.reason ?? "Counterparty reply failed contract grounding checks.";
+          blockedObjections.push({
+            message: `Outbound grounding rail blocked an ungrounded proposal verdict: ${lastRejectionReason}`,
+            citedQuote: parsed.citedQuote ?? null,
+            flawCategory: parsed.flawCategory ?? null,
+            reason: lastRejectionReason,
+          });
+          lastApiErr = null;
+          continue;
+        }
         verdict = {
           parsed,
           shouldSeal: checked.shouldSeal,
