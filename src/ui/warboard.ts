@@ -1344,9 +1344,6 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
           </button>
         </div>
-        <div class="track-meta">
-          <span id="track-meta"></span>
-        </div>
       </div>
     </section>
 
@@ -1532,6 +1529,19 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     </div>
   </dialog>
 
+  <!-- Clause Problem & Wording Popup -->
+  <dialog id="clause-dialog" style="max-width:640px;">
+    <div class="dlg-head">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+        <h2 id="clause-dlg-title" style="font-size:18px;">Clause</h2>
+        <span class="tag tag-neutral" id="clause-dlg-status"></span>
+        <span class="tag tag-neutral" id="clause-dlg-risk" style="display:none;"></span>
+      </div>
+      <button class="btn btn-ghost" id="btn-close-clause-dlg" type="button">Close</button>
+    </div>
+    <div class="field-stack" id="clause-dlg-body"></div>
+  </dialog>
+
   <!-- Plain-English Guide Dialog -->
   <dialog id="guide-dialog">
     <div class="dlg-head">
@@ -1568,7 +1578,6 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       let diffMode = "clean"; // "clean" | "track"
       let threadScope = "clause"; // "clause" | "all"
       let composerMode = "argue"; // "argue" | "propose"
-      let clauseDrawerOpen = false;
       let highlightedPair = null; // { leftId: number|null, rightId: number|null }
       let openMenuTurnId = null;
       let activeApiError = null; // { message, code, retryable, retryFn }
@@ -2206,6 +2215,78 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         });
       }
 
+      function openClausePopup(clause, snap) {
+        const dlg = document.getElementById("clause-dialog");
+        const sev = severityOf(clause);
+        const statusCls = clause.status === "SEALED" ? "tag-green" : (clause.status === "AT_RISK" ? "tag-amber" : (sev === "SERIOUS" ? "tag-red" : "tag-neutral"));
+        const statusText = clause.status === "SEALED" ? "Agreed" : (clause.status === "AT_RISK" ? "Gap found" : "Open");
+        document.getElementById("clause-dlg-title").textContent = clause.clauseId + " " + clause.heading;
+        const stEl = document.getElementById("clause-dlg-status");
+        stEl.className = "tag " + statusCls;
+        stEl.textContent = statusText;
+        const rkEl = document.getElementById("clause-dlg-risk");
+        if (clause.uncapped || clause.quantifiedCents > 0) {
+          rkEl.style.display = "inline-flex";
+          rkEl.textContent = clause.uncapped ? "Uncapped" : shortDollars(clause.quantifiedCents);
+        } else {
+          rkEl.style.display = "none";
+        }
+        const depIds = (clause.dependsOn || []).filter(id => id !== clause.clauseId);
+        const depLine = depIds.length === 0 ? "Independent clause" : "Linked after " + depIds.join(", ");
+        const presetHtml =
+          clause.status !== "SEALED" && clause.patchOptions && clause.patchOptions.length > 0
+            ? '<div style="font-size:12px;font-weight:600;color:var(--ink-muted);margin-top:2px;">Suggested formal proposals (reviewed by ' + esc(snap.persona) + ' before updating the agreement)</div>' +
+              '<div class="presets-row">' +
+                clause.patchOptions.map(p => (
+                  '<button type="button" class="preset-chip" data-dlg-patch="' + esc(p.id) + '">Propose: ' + esc(p.label) + '</button>'
+                )).join("") +
+              '</div>'
+            : (clause.status !== "SEALED"
+                ? '<div class="proof-row" style="align-items:center;">' +
+                    '<div><strong>No preset templates for this contract</strong><span>Ask your AI Advocate to draft tailored replacement wording.</span></div>' +
+                    '<button type="button" class="btn btn-coach btn-sm" id="btn-dlg-draft">Draft with Advocate</button>' +
+                  '</div>'
+                : "");
+
+        const body = document.getElementById("clause-dlg-body");
+        body.innerHTML =
+          '<div class="proof-row">' +
+            '<div><strong>The problem</strong><span>' + esc(clause.scenarioPrompt || ("Review " + clause.clauseId + " before signing.")) + ' (' + esc(depLine) + ')</span></div>' +
+          '</div>' +
+          '<div class="clause-drawer">' +
+            '<div style="font-size:11.5px;font-weight:700;color:var(--ink-muted);">' + (clause.status === "SEALED" && clause.appliedRedline ? "Agreed replacement wording" : "Original clause wording") + '</div>' +
+            '<div class="clause-verbatim">' + esc(clause.status === "SEALED" && clause.appliedRedline ? clause.appliedRedline : clause.text) + '</div>' +
+          '</div>' +
+          presetHtml +
+          '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">' +
+            '<button type="button" class="btn btn-tonal btn-sm" id="btn-dlg-read-doc">Read in document</button>' +
+          '</div>';
+
+        body.querySelectorAll("button[data-dlg-patch]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            dlg.close();
+            submitPresetProposal(clause.clauseId, btn.dataset.dlgPatch);
+          });
+        });
+        const draftBtn = document.getElementById("btn-dlg-draft");
+        if (draftBtn) {
+          draftBtn.addEventListener("click", () => {
+            dlg.close();
+            askAdvocate("draft");
+          });
+        }
+        document.getElementById("btn-dlg-read-doc").addEventListener("click", () => {
+          dlg.close();
+          setView("doc", clause.status === "SEALED" ? "updated" : "original");
+          requestAnimationFrame(() => {
+            const safe = clause.clauseId.replace(/[^a-zA-Z0-9_-]/g, "_");
+            const el = document.getElementById("doc-clause-" + safe);
+            if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+          });
+        });
+        dlg.showModal();
+      }
+
       function render() {
         renderNav();
         const snap = currentGame;
@@ -2301,13 +2382,6 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         }
         requestAnimationFrame(syncTrackScrollBtns);
 
-        const switchNote = snap.lastPivotFromClauseId && snap.activeClauseId
-          ? " — switched from " + snap.lastPivotFromClauseId + " to " + snap.activeClauseId
-          : "";
-        const scrollHint = hasOverflow ? " — scroll for all " + ordClauses.length : "";
-        document.getElementById("track-meta").textContent =
-          snap.risk.sealedCount + " of " + snap.clauses.length + " agreed" + switchNote + scrollHint;
-
         // Top banners
         const bannerSlot = document.getElementById("banner-slot");
         if (snap.injectionFindings && snap.injectionFindings.length > 0) {
@@ -2337,27 +2411,13 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           bannerSlot.innerHTML = "";
         }
 
-        // Context strip for selected clause
+        // Context strip for selected clause (compact single bar; full problem + wording opens in popup)
         const clause = snap.clauses.find(c => c.clauseId === selectedClauseId) || ordClauses[0];
         const ctxBar = document.getElementById("clause-context-bar");
         if (clause) {
           const sev = severityOf(clause);
           const statusCls = clause.status === "SEALED" ? "tag-green" : (clause.status === "AT_RISK" ? "tag-amber" : (sev === "SERIOUS" ? "tag-red" : "tag-neutral"));
           const statusText = clause.status === "SEALED" ? "Agreed" : (clause.status === "AT_RISK" ? "Gap found" : "Open");
-          const presetHtml =
-            clause.status !== "SEALED" && clause.patchOptions && clause.patchOptions.length > 0
-              ? '<div style="font-size:12px;font-weight:600;color:var(--ink-muted);">Suggested formal proposals (reviewed by ' + esc(snap.persona) + ' before editing the agreement)</div>' +
-                '<div class="presets-row">' +
-                  clause.patchOptions.map(p => (
-                    '<button type="button" class="preset-chip" data-action="preset-propose" data-clause="' + esc(clause.clauseId) + '" data-patch="' + esc(p.id) + '">Propose: ' + esc(p.label) + '</button>'
-                  )).join("") +
-                '</div>'
-              : (clause.status !== "SEALED"
-                  ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--ink-muted);">' +
-                      '<span>No preset templates for this contract — let your AI Advocate draft tailored wording.</span>' +
-                      '<button type="button" class="btn btn-coach btn-sm" id="btn-drawer-draft">Draft with Advocate</button>' +
-                    '</div>'
-                  : "");
           ctxBar.innerHTML =
             '<div class="context-summary">' +
               '<div class="context-title">' +
@@ -2368,20 +2428,11 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
                   : "") +
               '</div>' +
               '<div class="context-actions">' +
-                '<button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-clause">' + (clauseDrawerOpen ? "Hide wording" : "Show wording") + '</button>' +
+                '<button type="button" class="btn btn-ghost btn-sm" id="btn-open-clause-dlg">View problem</button>' +
                 '<button type="button" class="btn btn-tonal btn-sm" id="btn-ctx-doc">Read in document</button>' +
               '</div>' +
-            '</div>' +
-            (clauseDrawerOpen
-              ? '<div class="clause-drawer">' +
-                  '<div class="clause-verbatim">' + esc(clause.status === "SEALED" && clause.appliedRedline ? clause.appliedRedline : clause.text) + '</div>' +
-                  presetHtml +
-                '</div>'
-              : "");
-          document.getElementById("btn-toggle-clause").addEventListener("click", () => {
-            clauseDrawerOpen = !clauseDrawerOpen;
-            render();
-          });
+            '</div>';
+          document.getElementById("btn-open-clause-dlg").addEventListener("click", () => openClausePopup(clause, snap));
           document.getElementById("btn-ctx-doc").addEventListener("click", () => {
             setView("doc", clause.status === "SEALED" ? "updated" : "original");
             requestAnimationFrame(() => {
@@ -2390,13 +2441,6 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
               if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
             });
           });
-          ctxBar.querySelectorAll("button[data-action='preset-propose']").forEach(btn => {
-            btn.addEventListener("click", () => submitPresetProposal(btn.dataset.clause, btn.dataset.patch));
-          });
-          const drawerDraftBtn = document.getElementById("btn-drawer-draft");
-          if (drawerDraftBtn) {
-            drawerDraftBtn.addEventListener("click", () => askAdvocate("draft"));
-          }
         }
 
         // Update filter buttons
@@ -3061,6 +3105,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       });
 
       // Dialogs & footer
+      document.getElementById("btn-close-clause-dlg").addEventListener("click", () => document.getElementById("clause-dialog").close());
       document.getElementById("btn-open-proof").addEventListener("click", () => document.getElementById("proof-dialog").showModal());
       document.getElementById("btn-close-proof").addEventListener("click", () => document.getElementById("proof-dialog").close());
       document.getElementById("btn-open-guide").addEventListener("click", () => document.getElementById("guide-dialog").showModal());
