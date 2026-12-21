@@ -26,7 +26,7 @@ npm install && npm run build && npm test && npm run demo:offline
    ▼
 [Pure-JS PDF Extractor (src/core/pdf-extract.ts + pdfjs-dist) + ClauseEngine (decimal.js)]
    ├─ Extracts selectable PDF text (8 MB / 40-page cap, fails closed on scanned PDFs)
-   ├─ Parses §/Section/Article/numbered clauses (up to 40, or P-1/P-2 fallback) + severity tags
+   ├─ Parses §/Section/Article/Clause/numbered/ALL-CAPS (up to 80, or P-1/P-2 fallback) + severity tags
    ├─ Isolates text in <untrusted_contract_text> + flags INJECTION_ATTEMPT_DETECTED
    └─ Tracks Quantified ($ Decimal) separately from ⚠ UNCAPPED traps (0 LLM math)
    │

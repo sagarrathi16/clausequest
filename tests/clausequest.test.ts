@@ -657,4 +657,96 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       service.store.close();
     }
   });
+
+  it("extracts all clauses (4, 5, 6, 10, 12+) across diverse real-world contract styles without capping at 3", async () => {
+    // A) 10-clause single-line "1. Heading: long body (> 80 chars)" with stray inline "Section 4" reference!
+    const tenClause = [
+      "1. Scope of Work: Provider delivers custom backend APIs, database migrations, and deployment scripts as described in the written schedule.",
+      "2. Payment Terms: Client pays $5,000.00 Net-90 upon final approval and reserves sole subjective discretion to withhold milestone invoices.",
+      "3. Revisions: Up to unlimited revision rounds are included at no extra cost until Client expresses complete satisfaction with every deliverable.",
+      "Section 4 governs intellectual property assignment and takes precedence over prior informal email discussions.",
+      "4. Intellectual Property: Contractor irrevocably assigns all right, title, and interest including all pre-existing tools, templates, and scripts.",
+      "5. Confidentiality: Both parties agree to keep non-public technical specifications and pricing schedules confidential for three calendar years.",
+      "6. Indemnification: Contractor shall indemnify, defend, and hold Client harmless from all claims without any monetary limit or insurance cap.",
+      "7. Early Termination: Client may terminate for convenience at any time without notice, cure period, or kill fee for partially completed sprints.",
+      "8. Legal Fees: Contractor shall reimburse all of Client's attorneys' fees and collection expenses in any dispute arising out of this Agreement.",
+      "9. Auto-Renewal: This maintenance retainer automatically renews for 12 months unless certified notice is mailed 90 days before renewal.",
+      "10. Governing Law: This Agreement is governed by the laws of the applicable jurisdiction without regard to conflict-of-laws principles.",
+    ].join("\n");
+    const p10 = parseContractText(tenClause, { title: "10-Clause MSA" });
+    assert.equal(p10.clauses.length, 10, `Expected all 10 clauses, got ${p10.clauses.length}`);
+    assert.equal(p10.clauses[0]!.clauseId, "§1");
+    assert.equal(p10.clauses[9]!.clauseId, "§10");
+    assert.ok(p10.clauses.filter((c) => c.severity === "SERIOUS").length >= 5);
+
+    // B) 12-clause ARTICLE I–XII format.
+    const romans = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
+    const twelveArticle = romans
+      .map((r, i) => `ARTICLE ${r} — Clause Topic ${i + 1}\nStandard obligation body text number ${i + 1}${i === 7 ? " with unlimited attorneys' fees and no cap" : ""}.`)
+      .join("\n\n");
+    const p12 = parseContractText(twelveArticle, { title: "12-Article Contract" });
+    assert.equal(p12.clauses.length, 12, `Expected all 12 articles, got ${p12.clauses.length}`);
+    assert.equal(p12.clauses[7]!.severity, "SERIOUS");
+
+    // C) 5-clause "CLAUSE 1" format.
+    const fiveClause = [
+      "CLAUSE 1: Parties\nOwner leases Unit 2A to Tenant starting March 1.",
+      "CLAUSE 2: Security Deposit\nLandlord may deduct $600.00 from the deposit without receipts.",
+      "CLAUSE 3: Quiet Enjoyment\nTenant may occupy the unit peacefully during the term.",
+      "CLAUSE 4: Attorneys Fees\nTenant reimburses Landlord's attorneys' fees without monetary limit.",
+      "CLAUSE 5: Renewal\nLease automatically renews for 12 months unless notice is sent 60 days ahead.",
+    ].join("\n\n");
+    const p5 = parseContractText(fiveClause, { title: "5-Clause Lease" });
+    assert.equal(p5.clauses.length, 5, `Expected all 5 clauses, got ${p5.clauses.length}`);
+
+    // D) 6-clause ALL-CAPS standalone headings format.
+    const sixCaps = [
+      "TERM AND ACCESS\nThe lease runs for twelve months with keys delivered on move-in day.",
+      "SECURITY DEPOSIT\nLandlord may deduct cleaning charges and $750.00 without itemized receipts.",
+      "ROUTINE MAINTENANCE\nNon-emergency requests are handled during weekday office hours.",
+      "CONFIDENTIALITY\nPricing terms remain confidential between the parties.",
+      "INDEMNIFICATION\nTenant shall indemnify Landlord without any monetary limit for guest incidents.",
+      "GOVERNING LAW\nThis lease is governed by applicable residential tenancy statutes.",
+    ].join("\n");
+    const p6 = parseContractText(sixCaps, { title: "6-Heading Caps Lease" });
+    assert.equal(p6.clauses.length, 6, `Expected all 6 ALL-CAPS clauses, got ${p6.clauses.length}`);
+    assert.equal(p6.clauses[4]!.uncapped, true);
+
+    // E) 4-clause unnumbered PDF using vertical spacing gap between paragraphs (no numbers/headings!).
+    const unnumberedItems = [
+      { y: 740, text: "Tenant rents Apartment 7C from Owner for twelve calendar months." },
+      { y: 726, text: "Rent is due on the first day of each month via bank transfer." },
+      { y: 696, text: "Landlord may deduct $900.00 from the deposit without itemized receipts." },
+      { y: 682, text: "No photo proof is required before withholding repair charges." },
+      { y: 652, text: "Tenant pays all attorneys' fees without monetary limit in any dispute." },
+      { y: 622, text: "This contract automatically renews unless written notice arrives 60 days early." },
+    ];
+    let unStream = "BT /F1 11 Tf ";
+    for (const item of unnumberedItems) {
+      unStream += `1 0 0 1 40 ${item.y} Tm (${item.text}) Tj `;
+    }
+    unStream += "ET";
+    const uObjs = [
+      "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+      "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+      "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
+      "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+      `5 0 obj << /Length ${Buffer.byteLength(unStream, "latin1")} >> stream\n${unStream}\nendstream endobj\n`,
+    ];
+    let uPdf = "%PDF-1.4\n";
+    const uOff: number[] = [0];
+    for (const obj of uObjs) {
+      uOff.push(Buffer.byteLength(uPdf, "latin1"));
+      uPdf += obj;
+    }
+    const uXref = Buffer.byteLength(uPdf, "latin1");
+    uPdf += `xref\n0 ${uObjs.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= uObjs.length; i += 1) {
+      uPdf += `${String(uOff[i]).padStart(10, "0")} 00000 n \n`;
+    }
+    uPdf += `trailer << /Size ${uObjs.length + 1} /Root 1 0 R >>\nstartxref\n${uXref}\n%%EOF\n`;
+    const uExt = await extractTextFromPdfBytes(new Uint8Array(Buffer.from(uPdf, "latin1")));
+    const p4 = parseContractText(uExt.text, { title: "4-Paragraph PDF" });
+    assert.equal(p4.clauses.length, 4, `Expected 4 gap-separated PDF paragraphs, got ${p4.clauses.length}: ${uExt.text}`);
+  });
 });

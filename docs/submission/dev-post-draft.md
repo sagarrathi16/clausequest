@@ -16,7 +16,7 @@ cover_image: https://raw.githubusercontent.com/sagarrathi16/clausequest/main/doc
 
 Paste a rental lease, freelance MSA, or SaaS vendor agreement into a single-prompt chatbot, and you get one static warning that stops thinking after the first headline trap. **ClauseQuest** turns your contract into an **adaptive multi-agent boss fight inside OpenClaw** before you sign:
 
-1. **Upload Any Real Contract PDF (or Paste Text):** Pure-JS **`pdfjs-dist`** extraction pulls **all clauses** from your PDF (`1.`, `§`, `Section`, `Article`, or `P-N` fallback — up to `40` clauses, never hardcoded to 3) and opens a structured **`Original`** document tab highlighting **Serious** clauses in coral so nothing gets overlooked.
+1. **Upload Any Real Contract PDF (or Paste Text):** Pure-JS **`pdfjs-dist`** extraction pulls **all clauses** from your PDF (`1.`, `§`, `Section`, `Article`, `Clause`, `ALL-CAPS`, or vertical-gap `P-N` fallback — up to `80` clauses, never hardcoded to 3) and opens a structured **`Original`** document tab highlighting **Serious** clauses in coral so nothing gets overlooked.
 2. **The Adversary Strikes First:** An isolated Landlord, Client, or Vendor agent targets your highest-leverage open loophole (`§14.2` pulls `$850.00` out of a `$2,000.00` deposit for a Dec 24 emergency repair).
 3. **Apply a Fix → Live Pivot + `Updated · N` Browser Tab:** Click **Apply fix** on a structured counter-redline from **Advocate** (your isolated defender agent). Sealing `§14.2` locks it deterministically, updates the second browser-style **`Updated · N`** tab live with inline old-vs-new diffs stage by stage, and sends only the *remaining* `OPEN` clauses back to **Adversary** — forcing a live pivot across chained clauses (`§14.2 ──▶ §19.4` *uncapped legal fees* `──▶ §22` *60-day auto-renewal*).
 4. **Your Custom Phrasing Gets Stress-Tested Directly:** Type your own plain-English edit (*"Landlord handles emergency repairs fairly."*), and **Adversary** inspects your wording inside `<proposed_redline>` and exploits concrete flaws (`UNCAPPED_COST`, `MISSING_DEADLINE`, `UNILATERAL_VETO`, or `COLLATERAL_CLAUSE_§19.4`) with verbatim quotes — capped at 1 rebuttal per clause so you never hit endless nitpicking.
@@ -32,7 +32,7 @@ ClauseQuest runs natively on **OpenClaw `2026.11.7`**, **Requesty**, and Node's 
    ▼
 [Pure-JS PDF Extractor (src/core/pdf-extract.ts + pdfjs-dist) + ClauseEngine (decimal.js)]
    ├─ Extracts selectable PDF text (8 MB / 40-page cap, fails closed on scanned PDFs)
-   ├─ Parses §/Section/Article/numbered clauses (up to 40, or P-1/P-2 fallback) + severity tags
+   ├─ Parses §/Section/Article/Clause/numbered/ALL-CAPS (up to 80, or P-1/P-2 fallback) + severity tags
    ├─ Wraps untrusted text in <untrusted_contract_text> + flags INJECTION_ATTEMPT_DETECTED
    └─ Tracks Quantified ($ Decimal) separately from ⚠ UNCAPPED traps (zero LLM math)
    │
@@ -83,7 +83,7 @@ ClauseQuest turns static contract review into an **adaptive multi-agent simulati
 
 - **GitHub Repository:** https://github.com/sagarrathi16/clausequest
 - **Installable Skill (`openclaw skills check`):** `skills/clausequest-boss/SKILL.md`
-- **Tests Verified:** `npm test` (`9/9` pass, including real 6-clause PDF extraction + `/api/upload-pdf` + full multi-line body checks), clean-room clone with `REQUESTY_API_KEY` unset (`build` + `test` exit `0`), Playwright headless Chromium QA (`0` console/page errors, `0` mobile overflow, `Original`/`Updated` PDF tab diff verified).
+- **Tests Verified:** `npm test` (`10/10` pass, including 4/5/6/10/12-clause multi-format + PDF extraction + `/api/upload-pdf` checks), clean-room clone with `REQUESTY_API_KEY` unset (`build` + `test` exit `0`), Playwright headless Chromium QA (`0` console/page errors, `0` mobile overflow, `Original`/`Updated` PDF tab diff verified).
 
 ## Agent Session
 

@@ -40,7 +40,23 @@ function reconstructPageLines(items: PdfTextItemLike[]): string[] {
   // PDF y-axis increases upward, so sort top-to-bottom (descending y).
   buckets.sort((a, b) => b.y - a.y);
 
+  // Estimate normal line spacing so larger vertical gaps become paragraph breaks ("\n\n").
+  const positiveDeltas: number[] = [];
+  for (let i = 1; i < buckets.length; i += 1) {
+    const dy = buckets[i - 1]!.y - buckets[i]!.y;
+    if (dy > 4 && dy <= 40) positiveDeltas.push(dy);
+  }
+  positiveDeltas.sort((a, b) => a - b);
+  // Use 25th-percentile baseline spacing (so short 1-2 line clauses separated by big gaps
+  // still yield the true intra-paragraph line height rather than the gap height!).
+  const baseDelta =
+    positiveDeltas.length > 0
+      ? positiveDeltas[Math.floor((positiveDeltas.length - 1) * 0.25)]!
+      : 14;
+  const paragraphGapThreshold = Math.max(baseDelta * 1.45, baseDelta + 5);
+
   const lines: string[] = [];
+  let prevY: number | null = null;
   for (const bucket of buckets) {
     bucket.parts.sort((a, b) => a.x - b.x);
     let line = "";
@@ -64,7 +80,11 @@ function reconstructPageLines(items: PdfTextItemLike[]): string[] {
     if (/^(?:page\s+\d+(?:\s+of\s+\d+)?|-\s*\d+\s*-|\d{1,2}\s*\/\s*\d{1,2})$/i.test(trimmed)) {
       continue;
     }
+    if (prevY !== null && prevY - bucket.y > paragraphGapThreshold && lines.length > 0) {
+      lines.push("");
+    }
     lines.push(trimmed);
+    prevY = bucket.y;
   }
   return lines;
 }

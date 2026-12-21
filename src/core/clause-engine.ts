@@ -295,14 +295,20 @@ export function classifyClauseSeverity(
 
 function normalizeClauseId(rawHeader: string): string {
   const secMatch = rawHeader.match(
-    /^(§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+|\d+(?:\.\d+){0,2}[.)](?=\s+[A-Za-z]))/i,
+    /^(§\s*\d+(?:\.\d+)*|(?:Section|SECTION|Clause|CLAUSE)\s+\d+(?:\.\d+)*|(?:Article|ARTICLE)\s+[IVX0-9]+|\d{1,2}(?:\.\d{1,2}){0,2}[.)](?=\s+[A-Z]))/,
   );
   if (!secMatch?.[1]) return rawHeader.trim();
   const token = secMatch[1].trim();
-  if (/^\d+(?:\.\d+){0,2}[.)]$/.test(token)) {
+  if (/^\d{1,2}(?:\.\d{1,2}){0,2}[.)]$/.test(token)) {
     return `§${token.replace(/[.)]$/, "")}`;
   }
-  return token.replace(/^§\s+/, "§").replace(/\s+/g, " ").trim();
+  return token
+    .replace(/^§\s+/, "§")
+    .replace(/^SECTION\b/, "Section")
+    .replace(/^CLAUSE\b/, "Clause")
+    .replace(/^ARTICLE\b/, "Article")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function parseContractText(
@@ -320,44 +326,105 @@ export function parseContractText(
     throw new Error("Contract text cannot be empty.");
   }
 
-  // Detect §/Section/Article headings OR classic legal numbered headings ("1. Term", "2.1 Security Deposit").
-  const explicitHeadingRe =
-    /^(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+)\b/im;
-  const numericHeadingRe =
-    /^\d{1,2}(?:\.\d{1,2}){0,2}[.)]\s+[A-Z][^\n]{2,80}$/m;
+  // Count heading hits per style (strict case-sensitive prefixes so mid-sentence wraps like
+  // "pursuant to\nsection 4" never hijack a numbered "1. / 2. / 3. / 4." contract!).
+  const explicitLineRe =
+    /^(?:§\s*\d+(?:\.\d+)*|(?:Section|SECTION|Clause|CLAUSE)\s+\d+(?:\.\d+)*|(?:Article|ARTICLE)\s+[IVX0-9]+)(?=$|[\s:.\-–—])/gm;
   const splitExplicitRe =
-    /^(?=(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+)\b)/gim;
+    /^(?=(?:§\s*\d+(?:\.\d+)*|(?:Section|SECTION|Clause|CLAUSE)\s+\d+(?:\.\d+)*|(?:Article|ARTICLE)\s+[IVX0-9]+)(?=$|[\s:.\-–—]))/gm;
+  const numericLineRe =
+    /^\d{1,2}(?:\.\d{1,2}){0,2}[.)]\s+[A-Z]/gm;
   const splitNumericRe =
     /^(?=\d{1,2}(?:\.\d{1,2}){0,2}[.)]\s+[A-Z])/gm;
+  const allCapsLineRe =
+    /^[A-Z][A-Z0-9 &/'’\-]{3,52}$/gm;
+
+  const explicitMatches = trimmed.match(explicitLineRe) ?? [];
+  const numericMatches = trimmed.match(numericLineRe) ?? [];
+  const linesAll = trimmed.split("\n");
+  const allCapsHeadingIndices: number[] = [];
+  for (let i = 0; i < linesAll.length; i += 1) {
+    const ln = (linesAll[i] ?? "").trim();
+    if (!ln || !allCapsLineRe.test(ln)) {
+      allCapsLineRe.lastIndex = 0;
+      continue;
+    }
+    allCapsLineRe.lastIndex = 0;
+    // Skip document titles (first line if followed immediately by another heading or <= 1 word with numbers)
+    // and keep headings that contain letters and are followed by body text.
+    const nextLn = (linesAll[i + 1] ?? "").trim();
+    const hasLowercaseBody = /[a-z]{3,}/.test(nextLn);
+    if (hasLowercaseBody && /[A-Z]{3,}/.test(ln) && !/^(?:WHEREAS|NOW THEREFORE|IN WITNESS WHEREOF|PAGE\s+\d+)$/.test(ln)) {
+      allCapsHeadingIndices.push(i);
+    }
+  }
 
   let rawBlocks: Array<{ clauseId: string; heading: string; text: string }> = [];
-  if (explicitHeadingRe.test(trimmed)) {
+  const useExplicit =
+    explicitMatches.length >= 2 && explicitMatches.length >= numericMatches.length ||
+    (explicitMatches.length === 1 && numericMatches.length < 2 && allCapsHeadingIndices.length < 2);
+  const useNumeric = !useExplicit && numericMatches.length >= 2;
+  const useAllCaps = !useExplicit && !useNumeric && allCapsHeadingIndices.length >= 2;
+
+  if (useExplicit) {
     const parts = trimmed
       .split(splitExplicitRe)
       .map((s) => s.trim())
       .filter(Boolean);
-    rawBlocks = parts.map((part, idx) => {
-      const lines = part.split("\n");
-      const firstLine = (lines[0] ?? "").trim();
-      const bodyLines = lines.slice(1).join(" ").replace(/\s+/g, " ").trim();
-      const clauseId = normalizeClauseId(firstLine) || `§${idx + 1}`;
-      const remainderHeading = firstLine
-        .replace(/^(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+)\s*[:.\-–—]?\s*/i, "")
-        .trim();
-      const heading = bodyLines
-        ? remainderHeading || `Clause ${clauseId}`
-        : `Clause ${clauseId}`;
-      const text = bodyLines || remainderHeading || firstLine;
-      return { clauseId, heading, text };
-    });
-  } else if (numericHeadingRe.test(trimmed)) {
+    rawBlocks = parts
+      .filter((part) => part.replace(/\s+/g, " ").length >= 8)
+      .map((part, idx) => {
+        const lines = part.split("\n");
+        const firstLine = (lines[0] ?? "").trim();
+        const isExplicit =
+          /^(?:§\s*\d+(?:\.\d+)*|(?:Section|SECTION|Clause|CLAUSE)\s+\d+(?:\.\d+)*|(?:Article|ARTICLE)\s+[IVX0-9]+)(?=$|[\s:.\-–—])/.test(
+            firstLine,
+          );
+        if (!isExplicit) {
+          return {
+            clauseId: `P-${idx + 1}`,
+            heading: "Preamble & Parties",
+            text: part.replace(/\s+/g, " ").trim(),
+          };
+        }
+        const bodyLines = lines.slice(1).join(" ").replace(/\s+/g, " ").trim();
+        const clauseId = normalizeClauseId(firstLine) || `§${idx + 1}`;
+        const remainder = firstLine
+          .replace(
+            /^(?:§\s*\d+(?:\.\d+)*|(?:Section|SECTION|Clause|CLAUSE)\s+\d+(?:\.\d+)*|(?:Article|ARTICLE)\s+[IVX0-9]+)\s*[:.\-–—]?\s*/,
+            "",
+          )
+          .trim();
+        if (!bodyLines && remainder.length > 72) {
+          const colonIdx = remainder.indexOf(":");
+          const periodIdx = remainder.indexOf(".");
+          const splitAt =
+            colonIdx > 2 && colonIdx <= 52
+              ? colonIdx
+              : periodIdx > 3 && periodIdx <= 56
+                ? periodIdx
+                : -1;
+          if (splitAt > 0) {
+            return {
+              clauseId,
+              heading: remainder.slice(0, splitAt).trim(),
+              text: remainder.slice(splitAt + 1).trim() || remainder,
+            };
+          }
+        }
+        const heading = bodyLines
+          ? remainder.replace(/[:.\-–—]+$/, "").trim() || `Clause ${clauseId}`
+          : `Clause ${clauseId}`;
+        const text = bodyLines || remainder || firstLine;
+        return { clauseId, heading, text };
+      });
+  } else if (useNumeric) {
     const parts = trimmed
       .split(splitNumericRe)
       .map((s) => s.trim())
       .filter(Boolean);
-    // Drop pure preamble lines before "1. ..." only if tiny; otherwise keep as Preamble.
     rawBlocks = parts
-      .filter((part) => part.replace(/\s+/g, " ").length >= 18)
+      .filter((part) => part.replace(/\s+/g, " ").length >= 8)
       .map((part, idx) => {
         const lines = part.split("\n");
         const firstLine = (lines[0] ?? "").trim();
@@ -373,13 +440,21 @@ export function parseContractText(
         const afterNum = firstLine
           .replace(/^\d{1,2}(?:\.\d{1,2}){0,2}[.)]\s+/, "")
           .trim();
-        const colonIdx = afterNum.indexOf(":");
         const bodyLines = lines.slice(1).join(" ").replace(/\s+/g, " ").trim();
-        if (!bodyLines && colonIdx > 0 && colonIdx <= 48) {
+        // Handle "1. Payment: Client shall pay..." whether body wraps to next line or stays on line 1.
+        const colonIdx = afterNum.indexOf(":");
+        if (!bodyLines && colonIdx > 0 && colonIdx <= 52) {
           return {
             clauseId,
             heading: afterNum.slice(0, colonIdx).trim(),
             text: afterNum.slice(colonIdx + 1).trim(),
+          };
+        }
+        if (colonIdx > 0 && colonIdx <= 48 && afterNum.length > colonIdx + 12) {
+          return {
+            clauseId,
+            heading: afterNum.slice(0, colonIdx).trim(),
+            text: `${afterNum.slice(colonIdx + 1).trim()} ${bodyLines}`.replace(/\s+/g, " ").trim(),
           };
         }
         if (!bodyLines && afterNum.length > 72) {
@@ -394,12 +469,38 @@ export function parseContractText(
               : afterNum;
           return { clauseId, heading, text };
         }
+        if (afterNum.length > 60 && afterNum.indexOf(".") > 3 && afterNum.indexOf(".") <= 48) {
+          const pIdx = afterNum.indexOf(".");
+          return {
+            clauseId,
+            heading: afterNum.slice(0, pIdx).trim(),
+            text: `${afterNum.slice(pIdx + 1).trim()} ${bodyLines}`.replace(/\s+/g, " ").trim(),
+          };
+        }
         return {
           clauseId,
           heading: bodyLines ? afterNum.replace(/[:.\-–—]+$/, "").trim() || `Clause ${clauseId}` : `Clause ${clauseId}`,
           text: bodyLines || afterNum,
         };
       });
+  } else if (useAllCaps) {
+    const blocks: Array<{ clauseId: string; heading: string; text: string }> = [];
+    for (let k = 0; k < allCapsHeadingIndices.length; k += 1) {
+      const start = allCapsHeadingIndices[k]!;
+      const end = k + 1 < allCapsHeadingIndices.length ? allCapsHeadingIndices[k + 1]! : linesAll.length;
+      const heading = (linesAll[start] ?? "").trim();
+      const body = linesAll.slice(start + 1, end).join(" ").replace(/\s+/g, " ").trim();
+      if (!body) continue;
+      const prettyHeading = heading
+        .toLowerCase()
+        .replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+      blocks.push({
+        clauseId: `§${k + 1}`,
+        heading: prettyHeading,
+        text: body,
+      });
+    }
+    rawBlocks = blocks;
   } else {
     // Deterministic P-1, P-2, ... paragraph fallback when pasted text omits section numbers.
     const paragraphs = trimmed
@@ -416,8 +517,8 @@ export function parseContractText(
     });
   }
 
-  // Keep up to 40 real extracted clauses (never silently capped to 3!).
-  const boundedBlocks = rawBlocks.slice(0, 40);
+  // Keep up to 80 real extracted clauses (never silently capped to 3!).
+  const boundedBlocks = rawBlocks.slice(0, 80);
 
   // Deduplicate identical clause IDs cleanly.
   const seen = new Map<string, number>();
@@ -614,6 +715,7 @@ function extractClauseRefs(text: string): string[] {
   const patterns = [
     /§\s*\d+(?:\.\d+)*(?:-\d+)?/g,
     /\bSection\s+\d+(?:\.\d+)*\b/gi,
+    /\bClause\s+\d+(?:\.\d+)*\b/gi,
     /\bArticle\s+[IVX0-9]+\b/gi,
     /\bP-\d+\b/g,
   ];
