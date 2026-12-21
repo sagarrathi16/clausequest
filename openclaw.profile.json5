@@ -29,6 +29,7 @@
           ],
           allow: [
             "clausequest_get_clause",
+            "clausequest_list_open_vectors",
             "clausequest_verify_citation",
             "clausequest_audit_redline"
           ]
@@ -53,6 +54,7 @@
           ],
           allow: [
             "clausequest_get_clause",
+            "clausequest_list_open_vectors",
             "clausequest_verify_citation",
             "clausequest_apply_patch"
           ]

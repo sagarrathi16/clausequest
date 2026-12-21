@@ -11,6 +11,7 @@
   "contracts": {
     "tools": [
       "clausequest_get_clause",
+      "clausequest_list_open_vectors",
       "clausequest_verify_citation",
       "clausequest_apply_patch",
       "clausequest_audit_redline"
@@ -34,6 +35,10 @@
       "pinModel": {
         "type": "string",
         "description": "Explicitly pinned Requesty or offline-replay model policy ID."
+      },
+      "replayMode": {
+        "type": "boolean",
+        "description": "True when connected to the keyless local 127.0.0.1 replay server (OFFLINE REPLAY MODE)."
       }
     }
   }
