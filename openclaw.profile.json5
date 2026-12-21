@@ -2,7 +2,22 @@
 // IMPORTANT: Override OpenClaw 2026.11.7's paid `requesty/claude-sonnet-5-5` default after running:
 //   openclaw --profile clausequest models list --provider requesty --refresh
 {
+  models: {
+    providers: {
+      requesty: {
+        baseUrl: "https://router.requesty.ai/v1",
+        api: "openai-completions",
+        models: [
+          {
+            id: "requesty-free",
+            name: "Requesty Free ($0/1M managed policy)"
+          }
+        ]
+      }
+    }
+  },
   agents: {
+    ownership: "explicit",
     defaults: {
       model: {
         primary: "requesty/requesty-free"

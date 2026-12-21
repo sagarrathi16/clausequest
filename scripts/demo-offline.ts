@@ -16,8 +16,8 @@ import {
   registerClauseQuestPlugin,
 } from "../src/plugin/register.ts";
 
-const port = Number(process.env.CLAUSEQUEST_PORT ?? 18799);
 const smokeOnly = process.argv.includes("--smoke");
+const port = Number(process.env.CLAUSEQUEST_PORT ?? (smokeOnly ? 0 : 18799));
 
 async function main(): Promise<void> {
   const replay = await startOfflineReplayServer();
@@ -102,7 +102,9 @@ async function main(): Promise<void> {
     server.listen(port, "127.0.0.1", () => resolveListen());
   });
 
-  const url = `http://127.0.0.1:${port}${WARBOARD_ROUTE_PREFIX}`;
+  const addr = server.address();
+  const actualPort = typeof addr === "object" && addr ? addr.port : port;
+  const url = `http://127.0.0.1:${actualPort}${WARBOARD_ROUTE_PREFIX}`;
   console.log("");
   console.log("==============================================================");
   console.log("  ClauseQuest v3 — OFFLINE REPLAY MODE (No API Key Required)  ");

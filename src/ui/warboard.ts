@@ -274,6 +274,9 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       border: 2px solid var(--border);
       border-radius: 10px;
       padding: 12px;
+      color: var(--text);
+      text-align: left;
+      font-family: inherit;
       cursor: pointer;
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
@@ -775,8 +778,9 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           }
         }
 
-        // Turn log
-        document.getElementById("turn-log").innerHTML = snap.turns.map(t => (
+        // Turn log (auto-scroll to newest turn)
+        const logEl = document.getElementById("turn-log");
+        logEl.innerHTML = snap.turns.map(t => (
           '<div class="turn-item role-' + esc(t.role) + '">' +
             '<div class="turn-meta">' +
               '<span>T' + esc(t.turnNumber) + ' · ' + esc(t.role.toUpperCase()) + ' · ' + esc(t.action) + (t.flawCategory ? " [" + esc(t.flawCategory) + "]" : "") + '</span>' +
@@ -785,6 +789,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
             '<div>' + esc(t.message) + '</div>' +
           '</div>'
         )).join("");
+        logEl.scrollTop = logEl.scrollHeight;
       }
 
       document.getElementById("btn-start-paste").addEventListener("click", startPasted);
