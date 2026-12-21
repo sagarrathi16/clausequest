@@ -1,10 +1,23 @@
-# ClauseQuest (`v3` — Adaptive Contract Boss-Fight)
+# ClauseQuest (`v4` — Dual-Chat Contract Debate Desk)
 
-> **Educational Simulation Notice:** *ClauseQuest is an educational contract-clause simulation only — not legal advice.*
+> **Educational Simulation Notice:** *Educational contract-clause simulation only — not legal advice.*
 
-![ClauseQuest Live Boss Fight: Turn 1 strikes §14.2, Adversary catches a vague custom redline, sealing §14.2 triggers an adaptive pivot to §19.4, clearing all traps hits $0.00](./docs/assets/opening.gif)
+Upload any rental lease, freelance MSA, or SaaS/vendor agreement **PDF**, **TXT**, **MD** (or paste raw text) into **OpenClaw** and debate an isolated virtual **Landlord**, **Client**, or **Vendor** counterparty before you sign — backed by an on-demand private **Advocate** coach and a strict mutual-agreement gate.
 
-Upload any rental lease, freelance MSA, or SaaS/vendor agreement **PDF** (or paste raw text) into **OpenClaw** and fight an adversarial Landlord, Client, or Vendor bot before you sign. **Pure-JS `pdfjs-dist` extraction** pulls **every clause** from the PDF (never capped at 3), highlights serious clauses in a structured **`Original`** tab, and updates a second browser-style **`Updated · N`** tab live with inline old-vs-new diffs after every fix. Patching one loophole locks that clause deterministically and forces the isolated **Adversary** agent to pivot live to the next open clause (`§14.2 ──▶ §19.4 ──▶ §22`) — or stress-test your own custom plain-English redline — until zero traps remain.
+![ClauseQuest v4 Dual-Chat Debate Desk showing #1 linked to Landlord reply #R2 across the center SVG bezier connector with formatted bullets](./docs/assets/v4-02-debate-thread-svg.png)
+
+## What Changed in `v4`
+
+- **Dual Scrollable Debate Windows + Thread Connectors:** Your side (**You and Advocate**) sits on the left and the counterparty (**Landlord** / **Client** / **Vendor**) sits on the right, connected across a `44px` live SVG bezier curve gutter with clickable `Replying to #N` chips, hover/click pair highlighting, `More` (`...`) message menus, and safe HTML-escaped rich formatting (bold, italic, bullet/numbered lists, blockquotes, clickable inline `§X` chips).
+- **Private On-Demand `Ask Advocate` Coach:** Request private feedback whenever you want (`D3` — zero unsolicited spam and gentle on `$0` free-tier concurrency). **Advocate** notes stay strictly in `channel: "private_coach"` and never leak into Adversary prompts or exports. Each coach card lets you click **Send as my argument**, **Edit in composer**, **Propose clause**, or **Edit wording**.
+- **Strict Mutual-Agreement Gate:** Arguing never alters the agreement, vague proposals return **Gap found** with zero auto-sealing, and **Advocate edits the agreement only after the counterparty explicitly agrees** (`exploitFound === false`). Even preset proposals route through Adversary review.
+- **Dependency-First Clause Order:** Standalone clauses appear first and clauses that reference others appear last (`§22` → `§19.4` → `§14.2` on Apartment Lease; `§15.2` → `§11.3` → `§7.1` on Freelance MSA; `§18.3` → `§12.1` → `§8.4` on SaaS Vendor) so prerequisite traps close cleanly first.
+- **Full-Document Red → Green Highlighter Viewer:** Switch to **Document** to read the complete agreement on continuous serif paper — **Original** highlights open traps inline with red `<mark>` highlighters plus a slim outline rail; **Updated** splices agreed replacements inline in green `<mark>` highlighters with a **Clean highlight** | **Track changes** toggle (red strikethrough + green replacement).
+- **Minimal, Zero-Emoji Material 3 Expressive UI:** Inline monochrome SVG icons only, plain-English labels, keyboard-accessible `i` tooltips, and a `?` **How this debate works** dialog.
+
+| Private Advocate Coach + More Menu | Original Full-Document Red Highlighters | Updated Green Highlighters (`Track changes`) |
+|---|---|---|
+| ![Private Advocate coach card with Send as my argument and Propose clause plus More menu](./docs/assets/v4-03-coach-and-more-menu.png) | ![Full agreement Original view with red inline highlighters on risky clauses](./docs/assets/v4-05-doc-original-paper.png) | ![Full agreement Updated view with Track changes red strikethrough and green replacement text](./docs/assets/v4-07-doc-track-changes.png) |
 
 ## Try It Keyless in 1 Command (`Replay`) or Live in OpenClaw Gateway
 
@@ -16,30 +29,30 @@ npm install && npm run build && npm test && npm run demo:offline
 
 - **Keyless Replay (`OFFLINE REPLAY MODE`):** `npm run demo:offline` → `http://127.0.0.1:18799/plugins/clausequest`
 - **Live Requesty Runner (no Gateway setup):** `npm run demo:live` → `http://127.0.0.1:18799/plugins/clausequest`
-- **Full Native OpenClaw `2026.11.7` Gateway (used in live video):** Configure `~/.openclaw-clausequest/openclaw.json` from [openclaw.profile.json5](./openclaw.profile.json5), link/enable plugin, run `openclaw --profile clausequest gateway --port 47066`, and open `http://127.0.0.1:47066/plugins/clausequest` (`LIVE_REQUESTY` via `runEmbeddedAgent` on `agent:adversary:main` + `grounding=VERIFIED`).
+- **Full Native OpenClaw `2026.11.7` Gateway:** Configure `~/.openclaw-clausequest/openclaw.json` from [openclaw.profile.json5](./openclaw.profile.json5), link/enable plugin with `--accept-capabilities`, run `openclaw --profile clausequest gateway --port 47066`, and open `http://127.0.0.1:47066/plugins/clausequest`.
 
 ## How It Works (`OpenClaw 2026.11.7` · Pure Node.js + TypeScript)
 
 ```text
-[Apartment Lease ($2,000) | Freelance MSA ($3,500) | SaaS Vendor ($5,000) | PDF / Raw Paste]
+[Apartment Lease ($2,000) | Freelance MSA ($3,500) | SaaS Vendor ($5,000) | PDF / TXT / MD / Paste]
    │
    ▼
-[Pure-JS PDF Extractor (src/core/pdf-extract.ts + pdfjs-dist) + ClauseEngine (decimal.js)]
-   ├─ Extracts selectable PDF text (8 MB / 40-page cap, fails closed on scanned PDFs)
-   ├─ Parses §/Section/Article/Clause/numbered/ALL-CAPS (up to 80, or P-1/P-2 fallback) + severity tags
+[Pure-JS PDF Extractor (pdfjs-dist) + ClauseEngine (decimal.js)]
+   ├─ Lossless fullText segmenter + Kahn dependency-order sort (independent first, linked last)
+   ├─ Parses §/Section/Article/Clause/numbered/ALL-CAPS (up to 80, or P-1/P-2 fallback)
    ├─ Isolates text in <untrusted_contract_text> + flags INJECTION_ATTEMPT_DETECTED
-   └─ Tracks Quantified ($ Decimal) separately from ⚠ UNCAPPED traps (0 LLM math)
+   └─ Tracks Quantified ($ Decimal) separately from uncapped traps (0 LLM math)
    │
    ▼
-[OpenClaw 2026.11.7 Plugin (src/plugin/index.ts + node:sqlite WAL)]
-   ├─ Isolated Adversary & Advocate agentDirs (agentToAgent: false, tools.deny)
-   ├─ clausequest-isolation-gate trusted tool policy + 5 typed TypeBox tools
+[OpenClaw 2026.11.7 Plugin (src/plugin/index.ts + node:sqlite WAL + additive v3→v4 migration)]
+   ├─ Isolated Adversary & Advocate agentDirs (agentToAgent: false, private_coach never sent to Adversary)
+   ├─ clausequest-isolation-gate trusted tool policy + 6 typed TypeBox tools (incl. clausequest_draft_clause)
    ├─ Fail-closed message_sending { cancel: true } citation / $ / negation rail
-   ├─ Adaptive pivot loop + 1-rebuttal custom-redline audit
-   └─ /plugins/clausequest Material 3 Duel + Original / Updated · N Browser-Tab Viewer + .md Export
+   ├─ Strict mutual-agreement gate: single write path only after exploitFound === false
+   └─ /plugins/clausequest Dual-Chat Debate Desk + Full-Document Paper Viewer + .md Export
 ```
 
-## Live Requesty Mode & 10-Case Benchmark
+## Live Requesty Mode & Logged Benchmark Baseline
 
 1. Create a spend-capped `REQUESTY_API_KEY` at `https://app.requesty.ai` and save it ONLY in `~/.openclaw/.env` (`C:\Users\<you>\.openclaw\.env` on Windows). Never commit `.env`.
 2. Override OpenClaw `2026.11.7`'s paid `requesty/claude-sonnet-5-5` default by pinning a verified free/low-cost Requesty policy:
@@ -55,21 +68,29 @@ npm install && npm run build && npm test && npm run demo:offline
 | Condition (`10` Multi-Trap Contracts, `fixtures/manifest.json`, `requesty/requesty-free`) | Single-Turn / Turn-1 Trap Identified | Secondary Adaptive Pivot Trap Exposed | Both Traps Covered | Sloppy Custom-Redline Exploits Caught | Delivered Ungrounded Claims |
 |---|---|---|---|---|---|
 | **Single-Prompt Review Baseline** | `10 / 10` *(concept; `7 / 10` exact clause ID cited)* | `1 / 10` | `1 / 10` | `0 / 10` *(no rebuttal loop)* | `0 / 10` *(1 quote-comma false positive on `bm-07`)* |
-| **`ClauseQuest v3` on OpenClaw** | **`10 / 10`** *(valid open clause ID)* | **`10 / 10`** *(post-seal pivot to different clause)* | **`10 / 10`** | **`10 / 10`** *(`10/10` Referee-accepted)* | **`0 / 10`** *(`1` draft blocked on `bm-09`)* |
+| **`ClauseQuest v3` Baseline on OpenClaw** | **`10 / 10`** *(valid open clause ID)* | **`10 / 10`** *(post-seal pivot to different clause)* | **`10 / 10`** | **`10 / 10`** *(`10/10` Referee-accepted)* | **`0 / 10`** *(`1` draft blocked on `bm-09`)* |
 
-*Measured live on **2026-12-21** against Requesty `$0/1M` free-tier routing (`requesty/requesty-free` → `8×` `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `2×` `nvidia/nemotron-3.5-lightning-30b-a3b`; `$0.00` spent). All 10 cases are `documented_synthetic_trap` fixtures in [`fixtures/manifest.json`](./fixtures/manifest.json). Flaw categories caught across sloppy custom redlines: `UNCAPPED_COST` (`5`), `UNILATERAL_VETO` (`3`), `MISSING_DEADLINE` (`2`). Mean free-tier latency: baseline `10.9s`, Turn 1 `17.9s`, adaptive pivot `29.4s`, custom-redline audit `16.9s`. Post-run audit note: the single-prompt baseline accurately flagged 1 risk per contract (`bm-07` used Unicode `P‑2` and `bm-09` cited `Section 8`; `bm-03`/`bm-04`/`bm-10` described risks without clause IDs), but missed compound trap #2 in `9/10` contracts. Raw `runs/*.jsonl` files are gitignored locally and reproducible anytime with `npm run benchmark`.*
+*Measured live on **2026-12-21** against the **`v3` build** on Requesty `$0/1M` free-tier routing (`requesty/requesty-free` → `8×` `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `2×` `nvidia/nemotron-3.5-lightning-30b-a3b`; `$0.00` spent). All 10 cases are `documented_synthetic_trap` fixtures in [`fixtures/manifest.json`](./fixtures/manifest.json). Mean free-tier latency: baseline `10.9s`, Turn 1 `17.9s`, adaptive pivot `29.4s`, custom-redline audit `16.9s`. Raw `runs/*.jsonl` files are gitignored locally and reproducible anytime with `npm run benchmark`.*
 
-## Repository Layout & Key Commands
+## Verification Status (`v4`)
 
-- `src/core/` — `pdf-extract.ts` (pure-JS `pdfjs-dist` PDF extractor), `clause-engine.ts` (`decimal.js` math, multi-clause parser & severity classifier, grounding rail, prompt fence, export), `contracts.ts` (3 negotiable contracts + injection sample), `store.ts` (`node:sqlite` WAL), `replay-server.ts` (`127.0.0.1` loopback replay).
-- `src/plugin/` — `index.ts` (`definePluginEntry`), `register.ts` (5 tools, `clausequest-isolation-gate`, `message_sending` hook, `/plugins/clausequest` route + `/api/upload-pdf`, `clausequest.state` Gateway RPC).
-- `src/ui/warboard.ts` — Zero-React, XSS-safe Material 3 Expressive Duel + `Original` / `Updated · N` Document Viewer.
+- `npm run build` (`tsc -p tsconfig.json`) — green.
+- `npm test` (`node --test tests/**/*.test.ts`) — **`15 / 15` pass**, covering decimal math, dependency-first ordering, strict mutual-agreement gate, private Advocate prompt isolation, shared public debate memory, full-document lossless segmentation, additive v3→v4 SQLite migration, inline `<script>` JS syntax & zero-emoji check, PDF extraction, and full loopback replay HTTP loop.
+- `node scripts/demo-offline.ts --smoke` — green (`Order=§22->§19.4->§14.2`, debate linkage `#1<->#R2`, private coach staging, vague rejection, agreed draft edit, `§22->§19.4`, `emojis=0`).
+- `openclaw --profile clausequest plugins inspect clausequest --runtime --json` — `status: "loaded"`, `6` tools incl. `clausequest_draft_clause`, `diagnostics: []`, `httpRouteCount: 1`, `hookCount: 1`.
+- `openclaw --profile clausequest skills check --agent advocate` — `clausequest-boss` eligible and visible to model.
+- Headless Playwright visual QA against `127.0.0.1:18799/plugins/clausequest` — `0` console errors, `0` page errors, `0` emojis, `0` horizontal overflow at `1440px` and `900px`.
+
+## Repository Layout
+
+- `src/core/` — `pdf-extract.ts`, `clause-engine.ts`, `contracts.ts` (full realistic agreements + embedded clause text + injection sample), `store.ts` (`node:sqlite` WAL + additive migrations), `replay-server.ts`, `types.ts`.
+- `src/plugin/` — `index.ts` (`definePluginEntry`), `register.ts` (6 tools, `clausequest-isolation-gate`, `message_sending` rail, `/api/debate`, `/api/coach`, `/api/patch`, `/api/redline`, `/api/upload-pdf`, `/api/export`, `clausequest.state` RPC).
+- `src/ui/warboard.ts` — Zero-React, XSS-safe, emoji-free Material 3 Expressive Dual-Chat Debate Desk + Full-Document Paper Viewer.
 - `agents/adversary/`, `agents/advocate/` — Isolated `SOUL.md` & `AGENTS.md` workspaces (`< 4k` chars).
 - `skills/clausequest-boss/SKILL.md` — Installable OpenClaw skill.
-- `scripts/demo-offline.ts`, `scripts/demo-live.ts`, `scripts/run-benchmark.ts` — Keyless replay server, live Requesty runner & live benchmark.
-- `tests/clausequest.test.ts` — Unified `node --test` suite (`9/9` pass, `npm test`).
-- `docs/` — Full planning, architecture, PRD, red-team, compliance, and DEV pitch documentation.
+- `scripts/demo-offline.ts`, `scripts/demo-live.ts`, `scripts/run-benchmark.ts` — Keyless replay server, live Requesty runner & benchmark.
+- `tests/clausequest.test.ts` — Unified `node --test` suite (`15 / 15`).
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). Educational simulation only — not legal advice.
+MIT — see [LICENSE](./LICENSE). Educational contract-clause simulation only — not legal advice.
