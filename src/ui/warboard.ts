@@ -28,447 +28,721 @@ function safeJsonForScript(data: unknown): string {
 }
 
 export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
-  const modeLabel =
-    bootstrap.mode === "OFFLINE_REPLAY"
-      ? "OFFLINE REPLAY MODE"
-      : `LIVE REQUESTY · ${escapeForHtml(bootstrap.modelId)}`;
-  const modeClass =
-    bootstrap.mode === "OFFLINE_REPLAY" ? "badge-replay" : "badge-live";
+  const isReplay = bootstrap.mode === "OFFLINE_REPLAY";
+  const modeShort = isReplay ? "Replay" : "Live";
+  const modeTitle = isReplay
+    ? "Offline replay server (no API key)"
+    : `Live Requesty (${escapeForHtml(bootstrap.modelId)})`;
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ClauseQuest — Adaptive Contract Boss-Fight</title>
+  <title>ClauseQuest</title>
   <style>
     :root {
-      --bg: #0b0f16;
-      --panel: #121824;
-      --panel-elev: #182030;
-      --border: #273248;
-      --text: #e6ecf5;
-      --muted: #91a0ba;
-      --amber: #f59e0b;
-      --amber-soft: rgba(245, 158, 11, 0.14);
-      --red: #ef4444;
-      --red-soft: rgba(239, 68, 68, 0.16);
-      --green: #10b981;
-      --green-soft: rgba(16, 185, 129, 0.16);
-      --blue: #38bdf8;
-      --blue-soft: rgba(56, 189, 248, 0.14);
-      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --md-bg: #F4F7FB;
+      --md-surface: #FFFFFF;
+      --md-surface-tonal: #E8EEF7;
+      --md-surface-soft: #F0F4FA;
+      --md-outline: #D6DFEC;
+      --md-ink: #1A1C1E;
+      --md-ink-muted: #5C626E;
+      --md-primary: #0B57D0;
+      --md-primary-hover: #0842A0;
+      --md-primary-container: #D3E3FD;
+      --md-on-primary-container: #041E49;
+      --md-open-bg: #FCE8E6;
+      --md-open-ink: #B3261E;
+      --md-open-ring: #E46962;
+      --md-risk-bg: #FEF3C7;
+      --md-risk-ink: #8C4A00;
+      --md-risk-ring: #F59E0B;
+      --md-sealed-bg: #E6F4EA;
+      --md-sealed-ink: #137333;
+      --md-sealed-ring: #34A853;
+      --md-shadow: 0 1px 2px rgba(26, 28, 30, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04);
+      --font-sans: "Google Sans Text", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      --font-display: "Google Sans", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
     }
+
     * { box-sizing: border-box; }
+    html {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
     body {
       margin: 0;
+      min-height: 100vh;
       background:
-        radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.08), transparent 36%),
-        radial-gradient(circle at 88% 8%, rgba(239, 68, 68, 0.07), transparent 38%),
-        var(--bg);
-      color: var(--text);
-      font-family: var(--sans);
+        radial-gradient(ellipse 70% 55% at 10% -10%, rgba(11, 87, 208, 0.07), transparent 65%),
+        radial-gradient(ellipse 60% 45% at 95% 0%, rgba(52, 168, 83, 0.06), transparent 65%),
+        var(--md-bg);
+      color: var(--md-ink);
+      font-family: var(--font-sans);
       line-height: 1.45;
+    }
+
+    .shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 24px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
       min-height: 100vh;
     }
-    .upl-banner {
-      background: #1a160c;
-      border-bottom: 1px solid rgba(245, 158, 11, 0.35);
-      color: #fbd38d;
-      font-size: 12px;
-      text-align: center;
-      padding: 7px 16px;
-      letter-spacing: 0.01em;
-    }
-    .shell {
-      max-width: 1240px;
-      margin: 0 auto;
-      padding: 20px 20px 48px;
-    }
-    header {
+
+    /* Top app bar */
+    .topbar {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 18px;
+      gap: 16px;
+      flex-wrap: wrap;
     }
-    .brand h1 {
-      margin: 0;
-      font-size: 24px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
+    .brand {
       display: flex;
       align-items: center;
       gap: 10px;
+      font-family: var(--font-display);
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--md-ink);
     }
-    .brand p {
-      margin: 3px 0 0;
-      color: var(--muted);
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 12px;
+      background: var(--md-primary);
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    /* M3 Segmented pill bar */
+    .seg-bar {
+      display: inline-flex;
+      align-items: center;
+      background: var(--md-surface);
+      padding: 4px;
+      border-radius: 999px;
+      box-shadow: var(--md-shadow);
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+    .seg-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--md-ink-muted);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 9px 16px;
+      min-height: 40px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition-property: background-color, color, transform;
+      transition-duration: 150ms;
+      transition-timing-function: ease-out;
+    }
+    .seg-btn:hover { color: var(--md-ink); background: var(--md-surface-soft); }
+    .seg-btn:active { transform: scale(0.97); }
+    .seg-btn.active {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+    }
+    .seg-btn:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 999px;
       font-size: 13px;
+      font-weight: 600;
+      border: 0;
+      background: var(--md-surface);
+      color: var(--md-ink);
+      box-shadow: var(--md-shadow);
+      cursor: pointer;
+      transition-property: background-color, transform;
+      transition-duration: 150ms;
+      transition-timing-function: ease-out;
     }
-    .header-badges {
+    .status-chip:hover { background: var(--md-surface-tonal); }
+    .status-chip:active { transform: scale(0.97); }
+    .status-chip:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: ${isReplay ? "#D97706" : "#188038"};
+      flex-shrink: 0;
+    }
+    .dot.live { box-shadow: 0 0 0 4px rgba(24, 128, 56, 0.16); }
+
+    /* Hero exposure + clause track strip */
+    .hero-strip {
+      background: var(--md-surface);
+      border-radius: 28px;
+      padding: 20px 24px;
+      box-shadow: var(--md-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .exposure-block {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 240px;
+    }
+    .exposure-top {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .exposure-num {
+      font-family: var(--font-display);
+      font-size: 42px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.035em;
+      font-variant-numeric: tabular-nums;
+      color: var(--md-ink);
+    }
+    .exposure-num.zero { color: var(--md-sealed-ink); }
+    .exposure-sub {
+      font-size: 14px;
+      color: var(--md-ink-muted);
+      font-weight: 500;
+    }
+    .tonal-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 11px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .tag-open { background: var(--md-open-bg); color: var(--md-open-ink); }
+    .tag-risk { background: var(--md-risk-bg); color: var(--md-risk-ink); }
+    .tag-sealed { background: var(--md-sealed-bg); color: var(--md-sealed-ink); }
+    .tag-neutral { background: var(--md-surface-tonal); color: var(--md-ink-muted); }
+
+    .progress-track {
+      width: 240px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--md-surface-tonal);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--md-primary);
+      transition-property: width, background-color;
+      transition-duration: 380ms;
+      transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+    }
+    .progress-fill.done { background: var(--md-sealed-ring); }
+
+    /* Clause stadium stepper */
+    .clause-track {
       display: flex;
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
+      justify-content: flex-end;
     }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 10px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 700;
-      font-family: var(--mono);
-      border: 1px solid var(--border);
-      background: var(--panel);
-      letter-spacing: 0.03em;
-    }
-    .badge-replay {
-      background: var(--amber-soft);
-      border-color: rgba(245, 158, 11, 0.5);
-      color: #fbbf24;
-    }
-    .badge-live {
-      background: var(--green-soft);
-      border-color: rgba(16, 185, 129, 0.5);
-      color: #34d399;
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px;
-    }
-    .contracts-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-    .contract-btn {
+    .clause-pill {
+      appearance: none;
+      border: 2px solid transparent;
+      border-radius: 18px;
+      padding: 10px 16px;
+      min-height: 52px;
+      min-width: 112px;
       text-align: left;
-      background: var(--panel-elev);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
-      color: var(--text);
       cursor: pointer;
-      transition: border-color 0.15s ease, transform 0.12s ease;
+      font-family: inherit;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      transition-property: background-color, border-color, transform, box-shadow;
+      transition-duration: 180ms;
+      transition-timing-function: ease-out;
     }
-    .contract-btn:hover, .contract-btn:focus-visible {
-      border-color: var(--amber);
-      transform: translateY(-1px);
-      outline: none;
+    .clause-pill:active { transform: scale(0.97); }
+    .clause-pill:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+    .clause-pill.st-OPEN { background: var(--md-open-bg); color: var(--md-open-ink); }
+    .clause-pill.st-AT_RISK { background: var(--md-risk-bg); color: var(--md-risk-ink); }
+    .clause-pill.st-SEALED { background: var(--md-sealed-bg); color: var(--md-sealed-ink); }
+    .clause-pill.selected { border-color: currentColor; box-shadow: 0 4px 12px rgba(26, 28, 30, 0.08); }
+    .clause-pill-id {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 14.5px;
+      line-height: 1.15;
     }
-    .contract-btn .title { font-weight: 700; font-size: 15px; display: block; }
-    .contract-btn .persona {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--amber);
-      text-transform: uppercase;
-      margin-top: 2px;
-      display: inline-block;
-    }
-    .contract-btn .sub { color: var(--muted); font-size: 12px; margin-top: 6px; display: block; }
-    details.paste-box {
-      margin-bottom: 18px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
-    }
-    details.paste-box summary {
-      cursor: pointer;
+    .clause-pill-val {
+      font-size: 11.5px;
       font-weight: 600;
-      font-size: 13px;
-      color: var(--blue);
+      opacity: 0.88;
+      font-variant-numeric: tabular-nums;
+    }
+    .connector {
+      font-size: 12px;
+      font-weight: 700;
+      color: #8A94A6;
+      padding: 0 2px;
       user-select: none;
     }
-    textarea, input[type="text"], input[type="number"], select {
-      width: 100%;
-      background: #0d131d;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      color: var(--text);
-      font-family: var(--sans);
-      font-size: 13px;
-      padding: 10px;
-    }
-    textarea { font-family: var(--mono); resize: vertical; min-height: 92px; }
-    textarea:focus, input:focus, select:focus { outline: 1px solid var(--amber); border-color: var(--amber); }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-    .btn {
-      background: var(--amber);
-      color: #111827;
-      border: none;
-      border-radius: 8px;
-      padding: 8px 14px;
-      font-weight: 700;
-      font-size: 13px;
-      cursor: pointer;
-      transition: opacity 0.12s ease;
-    }
-    .btn:hover:not(:disabled) { opacity: 0.92; }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-ghost {
-      background: var(--panel-elev);
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-    .btn-green { background: var(--green); color: #052e1e; }
-    .btn-red { background: var(--red-soft); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
-    .hud {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-    .metric {
-      background: var(--panel-elev);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
-    }
-    .metric .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .metric .val {
-      font-family: var(--mono);
-      font-size: 20px;
-      font-weight: 800;
-      font-variant-numeric: tabular-nums;
-      margin-top: 4px;
-    }
-    .hp-wrap { margin-bottom: 16px; }
-    .hp-track {
-      height: 12px;
-      background: #0a0e14;
-      border: 1px solid var(--border);
+    .connector.pivot {
+      background: var(--md-risk-bg);
+      color: var(--md-risk-ink);
+      padding: 4px 10px;
       border-radius: 999px;
-      overflow: hidden;
-      margin-top: 6px;
+      animation: pivotPop 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
-    .hp-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #10b981, #34d399);
-      transition: width 0.35s ease;
+    @keyframes pivotPop {
+      0% { transform: scale(0.82); opacity: 0.4; }
+      100% { transform: scale(1); opacity: 1; }
     }
-    .hp-fill.danger { background: linear-gradient(90deg, #ef4444, #f59e0b); }
-    .chain-board {
+
+    /* Alert strip (shown only when injection detected or victory) */
+    .banner {
+      border-radius: 18px;
+      padding: 12px 18px;
+      font-size: 13.5px;
+      font-weight: 600;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 16px;
-      padding: 14px;
-      background: #0e1420;
-      border: 1px solid var(--border);
-      border-radius: 12px;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
     }
-    .clause-node {
-      flex: 1 1 210px;
-      min-width: 190px;
-      background: var(--panel-elev);
-      border: 2px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      color: var(--text);
-      text-align: left;
-      font-family: inherit;
-      cursor: pointer;
-      transition: border-color 0.2s ease, box-shadow 0.2s ease;
-    }
-    .clause-node.status-OPEN { border-color: rgba(239, 68, 68, 0.7); }
-    .clause-node.status-AT_RISK { border-color: rgba(245, 158, 11, 0.85); }
-    .clause-node.status-SEALED { border-color: rgba(16, 185, 129, 0.75); background: rgba(16, 185, 129, 0.08); }
-    .clause-node.active {
-      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.38), 0 0 22px rgba(239, 68, 68, 0.22);
-    }
-    .node-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-    .node-id { font-family: var(--mono); font-weight: 800; font-size: 14px; }
-    .node-status {
-      font-family: var(--mono);
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 4px;
-    }
-    .st-OPEN { background: var(--red-soft); color: #fca5a5; }
-    .st-AT_RISK { background: var(--amber-soft); color: #fcd34d; }
-    .st-SEALED { background: var(--green-soft); color: #6ee7b7; }
-    .node-title { font-size: 12px; font-weight: 600; margin-top: 6px; }
-    .node-risk { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 4px; }
-    .chain-arrow {
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--muted);
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px dashed var(--border);
-      white-space: nowrap;
-    }
-    .chain-arrow.pivot-hot {
-      color: #fde68a;
-      background: var(--amber-soft);
-      border-color: var(--amber);
-      font-weight: 800;
-      animation: pulse 1.2s ease-in-out 3;
-    }
-    @keyframes pulse {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.5); }
-      50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
-    }
-    .arena-grid {
+    .banner-inj { background: var(--md-open-bg); color: var(--md-open-ink); }
+    .banner-win { background: var(--md-sealed-bg); color: var(--md-sealed-ink); }
+
+    /* Two-column M3 card arena */
+    .arena {
       display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
+      grid-template-columns: 1.2fr 0.8fr;
       gap: 16px;
+      flex: 1;
+      align-items: stretch;
     }
     @media (max-width: 900px) {
-      .arena-grid { grid-template-columns: 1fr; }
+      .arena { grid-template-columns: 1fr; }
+      .clause-track { justify-content: flex-start; }
     }
-    .patch-card {
-      background: #0d131d;
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 12px;
-      margin-bottom: 10px;
+
+    .card {
+      background: var(--md-surface);
+      border-radius: 28px;
+      padding: 20px 22px;
+      box-shadow: var(--md-shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
-    .patch-card h4 { margin: 0 0 4px; font-size: 14px; }
-    .patch-card p { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
-    .quote-box {
-      background: #0a0f18;
-      border-left: 3px solid var(--red);
-      padding: 10px 12px;
-      font-family: var(--mono);
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .card-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+    .quote-surface {
+      background: var(--md-surface-soft);
+      border-radius: 16px;
+      padding: 14px 16px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: #2C313A;
+      text-wrap: pretty;
+    }
+
+    .actions-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: auto;
+    }
+    .patch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--md-surface-soft);
+      border-radius: 16px;
+      padding: 10px 12px 10px 16px;
+    }
+    .patch-label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--md-ink);
+    }
+
+    .btn-primary, .btn-tonal, .btn-text, .btn-danger-tonal {
+      appearance: none;
+      border: 0;
+      min-height: 40px;
+      padding: 0 18px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition-property: background-color, transform, opacity;
+      transition-duration: 150ms;
+      transition-timing-function: ease-out;
+    }
+    .btn-primary { background: var(--md-primary); color: #FFFFFF; }
+    .btn-primary:hover:not(:disabled) { background: var(--md-primary-hover); }
+    .btn-tonal { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+    .btn-tonal:hover:not(:disabled) { background: #C2D7FA; }
+    .btn-text { background: transparent; color: var(--md-ink-muted); padding: 0 12px; }
+    .btn-text:hover:not(:disabled) { background: var(--md-surface-tonal); color: var(--md-ink); }
+    .btn-danger-tonal { background: var(--md-open-bg); color: var(--md-open-ink); }
+    .btn-danger-tonal:hover:not(:disabled) { background: #F8D3CF; }
+    .btn-primary:active, .btn-tonal:active, .btn-text:active, .btn-danger-tonal:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+      outline: 2px solid var(--md-primary);
+      outline-offset: 2px;
+    }
+
+    .composer {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: var(--md-surface-soft);
+      border-radius: 999px;
+      padding: 4px 4px 4px 16px;
+    }
+    .composer input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      color: var(--md-ink);
+      font-family: inherit;
+      font-size: 13.5px;
+      min-height: 36px;
+      outline: none;
+    }
+
+    /* Adversary card */
+    .adv-speech {
+      background: var(--md-open-bg);
+      color: #5C1A16;
+      border-radius: 20px 20px 20px 6px;
+      padding: 14px 16px;
+      font-size: 14px;
+      line-height: 1.5;
+      text-wrap: pretty;
+    }
+    .adv-speech.sealed {
+      background: var(--md-sealed-bg);
+      color: #0F5127;
+      border-radius: 20px;
+    }
+    .adv-speech.thinking {
+      background: var(--md-surface-tonal);
+      color: var(--md-ink-muted);
+    }
+
+    .loading-bar {
+      height: 4px;
+      width: 100%;
+      border-radius: 999px;
+      background: var(--md-primary-container);
+      overflow: hidden;
+      display: none;
+    }
+    .loading-bar.show { display: block; }
+    .loading-bar::after {
+      content: "";
+      display: block;
+      height: 100%;
+      width: 38%;
+      background: var(--md-primary);
+      border-radius: 999px;
+      animation: slide 1.1s ease-in-out infinite;
+    }
+    @keyframes slide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(280%); }
+    }
+
+    .trace-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .trace-item {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: var(--md-surface-soft);
+      font-size: 12.5px;
+      color: var(--md-ink-muted);
+    }
+    .trace-item strong { color: var(--md-ink); font-weight: 600; }
+
+    .openclaw-bar {
+      margin-top: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 10px;
+      border-top: 1px solid var(--md-surface-tonal);
+    }
+    .toast {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--md-primary);
+      min-height: 18px;
+    }
+    .toast.err { color: var(--md-open-ink); }
+
+    /* Minimal footer */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       font-size: 12px;
-      color: #dbeafe;
-      border-radius: 0 6px 6px 0;
-      margin: 10px 0;
+      color: var(--md-ink-muted);
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 0 6px;
     }
-    .alert-box {
-      background: var(--red-soft);
-      border: 1px solid rgba(239, 68, 68, 0.55);
-      color: #fecaca;
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 12px;
+    .footer-actions { display: flex; align-items: center; gap: 4px; }
+
+    /* Native M3 dialogs */
+    dialog {
+      border: 0;
+      border-radius: 28px;
+      padding: 24px;
+      max-width: 520px;
+      width: calc(100% - 32px);
+      background: var(--md-surface);
+      color: var(--md-ink);
+      box-shadow: 0 24px 64px rgba(15, 23, 42, 0.18);
+    }
+    dialog::backdrop {
+      background: rgba(15, 23, 42, 0.34);
+      backdrop-filter: blur(4px);
+    }
+    .dlg-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
       margin-bottom: 14px;
     }
-    .victory-box {
-      background: var(--green-soft);
-      border: 1px solid rgba(16, 185, 129, 0.55);
-      color: #d1fae5;
-      border-radius: 10px;
-      padding: 16px;
-      margin-bottom: 16px;
+    .dlg-head h2 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 700;
     }
-    .turn-log { max-height: 430px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-    .turn-item {
-      background: #0d131d;
-      border: 1px solid var(--border);
-      border-radius: 8px;
+    .field-stack { display: flex; flex-direction: column; gap: 10px; }
+    .field-row { display: flex; gap: 10px; }
+    .md-input, .md-textarea, .md-select {
+      width: 100%;
+      border: 1px solid var(--md-outline);
+      border-radius: 14px;
       padding: 10px 12px;
-      font-size: 12.5px;
+      font-family: inherit;
+      font-size: 13.5px;
+      color: var(--md-ink);
+      background: var(--md-surface-soft);
     }
-    .turn-meta {
+    .md-textarea { min-height: 130px; resize: vertical; }
+    .proof-row {
       display: flex;
+      align-items: flex-start;
       justify-content: space-between;
-      font-family: var(--mono);
-      font-size: 10.5px;
-      color: var(--muted);
-      margin-bottom: 4px;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 14px;
+      background: var(--md-surface-soft);
+      font-size: 13px;
     }
-    .turn-item.role-adversary { border-left: 3px solid var(--red); }
-    .turn-item.role-advocate { border-left: 3px solid var(--green); }
-    .turn-item.role-player { border-left: 3px solid var(--blue); }
-    .turn-item.role-referee { border-left: 3px solid var(--amber); }
-    .status-toast { font-size: 12px; font-family: var(--mono); color: #fcd34d; margin-top: 8px; min-height: 18px; }
-    footer {
-      margin-top: 28px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 11.5px;
+    .proof-row strong { display: block; font-size: 13px; color: var(--md-ink); }
+    .proof-row span { font-size: 12px; color: var(--md-ink-muted); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="upl-banner">Educational contract-clause simulation only — not legal advice.</div>
-  <main class="shell">
-    <header>
+  <div class="shell">
+    <header class="topbar">
       <div class="brand">
-        <h1>ClauseQuest <span class="pill" style="color:var(--amber);border-color:rgba(245,158,11,0.4);">v3 BOSS FIGHT</span></h1>
-        <p>Patch one loophole and watch the isolated Adversary bot pivot live to the next open clause until zero traps remain.</p>
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </span>
+        ClauseQuest
       </div>
-      <div class="header-badges">
-        <span class="pill ${modeClass}">${modeLabel}</span>
-        <span class="pill">OpenClaw 2026.11.7 · auth: gateway</span>
+
+      <nav class="seg-bar" id="seg-bar" aria-label="Contract"></nav>
+
+      <div class="topbar-right">
+        <button class="status-chip" id="btn-open-proof" type="button" title="${modeTitle}">
+          <span class="dot${isReplay ? "" : " live"}"></span>
+          <span>${modeShort}</span>
+          <span style="color:var(--md-ink-muted);font-weight:500;">· OpenClaw</span>
+        </button>
       </div>
     </header>
 
-    <section aria-label="Contract Picker">
-      <div class="contracts-grid" id="contracts-grid"></div>
-      <details class="paste-box">
-        <summary>+ Paste raw contract text (supports § / Section / Article or automatic P-1 paragraph fallback)</summary>
-        <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
-          <div class="row">
-            <div style="flex:2;min-width:180px;"><input id="paste-title" type="text" placeholder="Contract title (e.g., Studio Sublease)" /></div>
-            <div style="flex:1;min-width:140px;">
-              <select id="paste-persona">
-                <option value="Counterparty">Counterparty</option>
-                <option value="Landlord">Landlord</option>
-                <option value="Client">Client</option>
-                <option value="Vendor">Vendor</option>
-              </select>
-            </div>
-            <div style="flex:1;min-width:130px;"><input id="paste-stake" type="number" min="0" step="50" placeholder="Stake ($), e.g. 2000" /></div>
-          </div>
-          <textarea id="paste-text" placeholder="Paste clauses here. Wrapped safely inside <untrusted_contract_text> with injection scanning."></textarea>
-          <div class="row">
-            <button class="btn" id="btn-start-paste" type="button">Start Fight From Pasted Text</button>
-            <button class="btn btn-ghost" id="btn-load-injection" type="button">Load Injection Test Sample</button>
-          </div>
+    <section class="hero-strip" aria-live="polite">
+      <div class="exposure-block">
+        <div class="exposure-top">
+          <span class="exposure-num" id="hero-num">$0</span>
+          <span class="exposure-sub" id="hero-sub">at risk</span>
+          <span class="tonal-tag tag-risk" id="hero-uncapped" style="display:none;"></span>
         </div>
-      </details>
-    </section>
-
-    <section id="arena" style="display:none;">
-      <div id="injection-alerts"></div>
-      <div id="victory-box"></div>
-
-      <div class="hud" id="hud"></div>
-      <div class="card hp-wrap">
-        <div class="row" style="justify-content:space-between;">
-          <strong style="font-size:13px;" id="hp-label">Protected Contract Value</strong>
-          <span style="font-family:var(--mono);font-size:12px;color:var(--muted);" id="hp-sub"></span>
-        </div>
-        <div class="hp-track"><div class="hp-fill" id="hp-fill" style="width:100%;"></div></div>
-      </div>
-
-      <div class="chain-board" id="chain-board" aria-label="Linked Clause Attack Graph"></div>
-
-      <div class="arena-grid">
-        <div class="card" id="active-clause-panel"></div>
-        <div class="card">
-          <div class="row" style="justify-content:space-between;margin-bottom:10px;">
-            <strong style="font-size:14px;">Duel Turn Log</strong>
-            <div class="row">
-              <button class="btn btn-red" id="btn-test-bluff" type="button" style="font-size:11px;padding:5px 9px;">Test §99.1 Bluff Rail</button>
-              <button class="btn btn-ghost" id="btn-export" type="button" style="font-size:11px;padding:5px 9px;">Export .md</button>
-              <button class="btn btn-ghost" id="btn-reset" type="button" style="font-size:11px;padding:5px 9px;">Reset Fight</button>
-            </div>
-          </div>
-          <div class="turn-log" id="turn-log"></div>
-          <div class="status-toast" id="status-toast"></div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="progress-fill"></div>
         </div>
       </div>
+      <div class="clause-track" id="clause-track" aria-label="Clauses"></div>
     </section>
 
-    <footer>
-      ClauseQuest v3 · OpenClaw Challenge: Round 2 · Isolated Adversary &amp; Advocate agents · Decimal risk math · Educational simulation only — not legal advice.
+    <div id="banner-slot"></div>
+
+    <main class="arena">
+      <section class="card" id="clause-card" aria-label="Clause"></section>
+      <section class="card" id="adversary-card" aria-label="Counterparty"></section>
+    </main>
+
+    <footer class="footer">
+      <span>Simulation only — not legal advice.</span>
+      <div class="footer-actions">
+        <button class="btn-text" id="btn-footer-bluff" type="button">Test bluff</button>
+        <button class="btn-text" id="btn-footer-export" type="button">Export</button>
+        <button class="btn-text" id="btn-footer-reset" type="button">Reset</button>
+      </div>
     </footer>
-  </main>
+  </div>
+
+  <!-- Paste custom contract modal -->
+  <dialog id="paste-dialog">
+    <div class="dlg-head">
+      <h2>Paste contract</h2>
+      <button class="btn-text" id="btn-close-paste" type="button">Close</button>
+    </div>
+    <div class="field-stack">
+      <div class="field-row">
+        <input id="paste-title" class="md-input" type="text" placeholder="Title (e.g. Sublease)" />
+        <select id="paste-persona" class="md-select" style="max-width:150px;">
+          <option value="Counterparty">Counterparty</option>
+          <option value="Landlord">Landlord</option>
+          <option value="Client">Client</option>
+          <option value="Vendor">Vendor</option>
+        </select>
+      </div>
+      <input id="paste-stake" class="md-input" type="number" min="0" step="50" placeholder="Amount at stake ($)" />
+      <textarea id="paste-text" class="md-textarea" placeholder="Paste clauses here…"></textarea>
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px;">
+        <button class="btn-text" id="btn-load-injection" type="button">Load injection test</button>
+        <button class="btn-primary" id="btn-start-paste" type="button">Start</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- OpenClaw Runtime Proof modal -->
+  <dialog id="proof-dialog">
+    <div class="dlg-head">
+      <h2>OpenClaw runtime</h2>
+      <button class="btn-text" id="btn-close-proof" type="button">Close</button>
+    </div>
+    <div class="field-stack">
+      <div class="proof-row">
+        <div>
+          <strong>Model route</strong>
+          <span id="proof-model">${modeTitle}</span>
+        </div>
+        <span class="tonal-tag ${isReplay ? "tag-risk" : "tag-sealed"}">${modeShort}</span>
+      </div>
+      <div class="proof-row">
+        <div>
+          <strong>Isolated agents</strong>
+          <span>Separate adversary and advocate workspaces · agentToAgent: false</span>
+        </div>
+        <span class="tonal-tag tag-sealed">Active</span>
+      </div>
+      <div class="proof-row">
+        <div>
+          <strong>Tool firewall</strong>
+          <span>clausequest-isolation-gate denies exec, fs, web, sessions_send, apply_patch</span>
+        </div>
+        <span class="tonal-tag tag-sealed">Locked</span>
+      </div>
+      <div class="proof-row">
+        <div>
+          <strong>Quote &amp; math rail</strong>
+          <span>message_sending cancels fake §, swapped $, flipped negations</span>
+        </div>
+        <span class="tonal-tag tag-sealed">Enforced</span>
+      </div>
+      <div class="proof-row">
+        <div>
+          <strong>Ledger math</strong>
+          <span>decimal.js tracks quantified $ separately from uncapped risk</span>
+        </div>
+        <span class="tonal-tag tag-neutral">0 LLM math</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;">
+        <button class="btn-danger-tonal" id="btn-modal-bluff" type="button">Test fake §99.1 bluff</button>
+        <span id="proof-bluff-result" style="font-size:12px;font-weight:600;color:var(--md-open-ink);"></span>
+      </div>
+    </div>
+  </dialog>
 
   <script>
     (function () {
@@ -476,9 +750,18 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       const API_BASE = window.location.pathname.replace(/\\/+$/, "");
       let currentGame = null;
       let selectedClauseId = null;
+      let busy = false;
+      let toastMsg = "";
+      let toastErr = false;
 
-      function esc(str) {
-        return String(str == null ? "" : str)
+      const SHORT_LABELS = {
+        "apartment-lease": "Lease",
+        "freelance-msa": "MSA",
+        "saas-vendor": "SaaS",
+      };
+
+      function esc(v) {
+        return String(v == null ? "" : v)
           .replace(/&/g, "&amp;")
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
@@ -486,11 +769,30 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           .replace(/'/g, "&#39;");
       }
 
-      function toast(msg, isError) {
-        const el = document.getElementById("status-toast");
-        if (!el) return;
-        el.style.color = isError ? "#fca5a5" : "#fcd34d";
-        el.textContent = msg || "";
+      function shortDollars(cents) {
+        const d = cents / 100;
+        return Number.isInteger(d)
+          ? "$" + d.toLocaleString("en-US")
+          : "$" + d.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+
+      function setToast(msg, isErr) {
+        toastMsg = msg || "";
+        toastErr = Boolean(isErr);
+        const el = document.getElementById("live-toast");
+        if (el) {
+          el.textContent = toastMsg;
+          el.className = "toast" + (toastErr ? " err" : "");
+        }
+      }
+
+      function setBusy(next) {
+        busy = next;
+        const bar = document.getElementById("loading-bar");
+        if (bar) bar.className = "loading-bar" + (busy ? " show" : "");
+        document.querySelectorAll("button[data-action], #btn-submit-redline").forEach(b => {
+          b.disabled = busy;
+        });
       }
 
       async function apiFetch(path, options) {
@@ -500,22 +802,29 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         return data;
       }
 
-      function renderContractPicker() {
-        const grid = document.getElementById("contracts-grid");
-        grid.innerHTML = BOOT.contracts.map(c => (
-          '<button type="button" class="contract-btn" data-contract="' + esc(c.id) + '">' +
-            '<span class="title">' + esc(c.title) + '</span>' +
-            '<span class="persona">VS ' + esc(c.persona) + ' · ' + esc(c.stakeFormatted) + '</span>' +
-            '<span class="sub">' + esc(c.subtitle) + '</span>' +
-          '</button>'
-        )).join("");
-        grid.querySelectorAll("button[data-contract]").forEach(btn => {
+      function renderNav() {
+        const bar = document.getElementById("seg-bar");
+        const activeId = currentGame ? currentGame.contractId : BOOT.contracts[0].id;
+        bar.innerHTML =
+          BOOT.contracts.map(c => (
+            '<button type="button" class="seg-btn' + (activeId === c.id ? " active" : "") + '" data-contract="' + esc(c.id) + '">' +
+              esc(SHORT_LABELS[c.id] || c.title) +
+            '</button>'
+          )).join("") +
+          '<button type="button" class="seg-btn' + (activeId && !SHORT_LABELS[activeId] ? " active" : "") + '" id="btn-open-paste">Paste</button>';
+
+        bar.querySelectorAll("button[data-contract]").forEach(btn => {
           btn.addEventListener("click", () => startContract(btn.dataset.contract));
+        });
+        document.getElementById("btn-open-paste").addEventListener("click", () => {
+          document.getElementById("paste-dialog").showModal();
         });
       }
 
       async function startContract(contractId) {
-        toast("Starting fight...");
+        if (busy) return;
+        setBusy(true);
+        setToast(BOOT.mode === "LIVE_REQUESTY" ? "Running adversary…" : "");
         try {
           const snap = await apiFetch("/api/start", {
             method: "POST",
@@ -524,24 +833,25 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
           currentGame = snap;
           selectedClauseId = snap.activeClauseId || (snap.clauses[0] && snap.clauses[0].clauseId) || null;
-          renderGame();
-          toast("Adversary struck " + (snap.activeClauseId || "") + "!");
+          render();
+          setToast("");
         } catch (err) {
-          toast("Error: " + err.message, true);
+          setToast(err.message, true);
+        } finally {
+          setBusy(false);
         }
       }
 
       async function startPasted() {
         const rawText = document.getElementById("paste-text").value.trim();
-        if (!rawText) {
-          toast("Paste contract clauses first.", true);
-          return;
-        }
-        const title = document.getElementById("paste-title").value.trim() || "Pasted Contract";
+        if (!rawText) return;
+        const title = document.getElementById("paste-title").value.trim() || "Pasted contract";
         const persona = document.getElementById("paste-persona").value;
         const stakeDollars = Number(document.getElementById("paste-stake").value);
         const stakeCents = stakeDollars > 0 ? Math.round(stakeDollars * 100) : 0;
-        toast("Parsing & scanning <untrusted_contract_text>...");
+        document.getElementById("paste-dialog").close();
+        setBusy(true);
+        setToast(BOOT.mode === "LIVE_REQUESTY" ? "Scanning & running adversary…" : "");
         try {
           const snap = await apiFetch("/api/start", {
             method: "POST",
@@ -550,16 +860,19 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
           currentGame = snap;
           selectedClauseId = snap.activeClauseId || (snap.clauses[0] && snap.clauses[0].clauseId) || null;
-          renderGame();
-          toast("Parsed " + snap.clauses.length + " clauses safely.");
+          render();
+          setToast("");
         } catch (err) {
-          toast("Error: " + err.message, true);
+          setToast(err.message, true);
+        } finally {
+          setBusy(false);
         }
       }
 
       async function applyPatch(clauseId, patchId) {
-        if (!currentGame) return;
-        toast("Applying Advocate patch & waiting for Adversary pivot...");
+        if (!currentGame || busy) return;
+        setBusy(true);
+        setToast(BOOT.mode === "LIVE_REQUESTY" ? "Sealing & pivoting adversary…" : "");
         try {
           const snap = await apiFetch("/api/patch", {
             method: "POST",
@@ -568,22 +881,22 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
           currentGame = snap;
           selectedClauseId = snap.activeClauseId || clauseId;
-          renderGame();
-          toast(snap.status === "VICTORY" ? "Board cleared! 0 Open Loopholes." : "⚡ Adversary pivoted to " + snap.activeClauseId + "!");
+          render();
+          setToast(snap.status === "VICTORY" ? "Cleared" : "Pivoted to " + snap.activeClauseId);
         } catch (err) {
-          toast("Error: " + err.message, true);
+          setToast(err.message, true);
+        } finally {
+          setBusy(false);
         }
       }
 
       async function submitRedline(clauseId) {
-        if (!currentGame) return;
+        if (!currentGame || busy) return;
         const box = document.getElementById("custom-redline-input");
         const redlineText = box ? box.value.trim() : "";
-        if (!redlineText) {
-          toast("Type a custom redline first.", true);
-          return;
-        }
-        toast("Adversary is stress-testing your custom phrasing...");
+        if (!redlineText) return;
+        setBusy(true);
+        setToast(BOOT.mode === "LIVE_REQUESTY" ? "Adversary auditing redline…" : "");
         try {
           const out = await apiFetch("/api/redline", {
             method: "POST",
@@ -592,15 +905,41 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
           currentGame = out.snapshot;
           selectedClauseId = out.snapshot.activeClauseId || clauseId;
-          renderGame();
-          toast(out.auditNote || "Custom redline evaluated.");
+          render();
+          setToast(out.capped ? "Rebuttal cap reached · sealed" : "");
         } catch (err) {
-          toast("Error: " + err.message, true);
+          setToast(err.message, true);
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function runBluffTest(showInModal) {
+        if (!currentGame) return;
+        try {
+          const check = await apiFetch("/api/verify-preview", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              gameId: currentGame.gameId,
+              candidateMessage: 'Under §99.1, you owe $2,500.00 because "Tenant owes $2,500.00 immediately".',
+            }),
+          });
+          const summary = check.cancel
+            ? "Blocked · §99.1 + $2,500 rejected"
+            : "Allowed";
+          setToast(summary, check.cancel);
+          if (showInModal) {
+            document.getElementById("proof-bluff-result").textContent = summary;
+          }
+        } catch (err) {
+          setToast(err.message, true);
         }
       }
 
       async function resetFight() {
-        if (!currentGame) return;
+        if (!currentGame || busy) return;
+        setBusy(true);
         try {
           const snap = await apiFetch("/api/reset", {
             method: "POST",
@@ -609,205 +948,206 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
           currentGame = snap;
           selectedClauseId = snap.activeClauseId;
-          renderGame();
-          toast("Fight reset cleanly — all clauses restored to OPEN.");
+          render();
+          setToast("Reset to open");
         } catch (err) {
-          toast("Error: " + err.message, true);
+          setToast(err.message, true);
+        } finally {
+          setBusy(false);
         }
       }
 
-      async function testBluffRail() {
-        if (!currentGame) return;
-        try {
-          const check = await apiFetch("/api/verify-preview", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              gameId: currentGame.gameId,
-              candidateMessage: 'Under §99.1, you must pay $2,500.00 penalty because "Tenant owes $2,500.00 immediately".',
-            }),
-          });
-          toast(check.cancel ? "BLOCKED by Grounding Rail: " + check.reason : "Allowed");
-        } catch (err) {
-          toast("Error: " + err.message, true);
-        }
-      }
-
-      function formatCents(cents) {
-        return "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      }
-
-      function renderGame() {
+      function render() {
+        renderNav();
         const snap = currentGame;
         if (!snap) return;
-        document.getElementById("arena").style.display = "block";
 
-        // Injection alerts
-        const injEl = document.getElementById("injection-alerts");
-        if (snap.injectionFindings && snap.injectionFindings.length > 0) {
-          injEl.innerHTML = snap.injectionFindings.map(f => (
-            '<div class="alert-box"><strong>INJECTION_ATTEMPT_DETECTED</strong> in <code>' + esc(f.clauseId) +
-            '</code> (' + esc(f.pattern) + ') — isolated inside <code>&lt;untrusted_contract_text&gt;</code>: "' +
-            esc(f.excerpt) + '"</div>'
-          )).join("");
+        // Hero exposure
+        const numEl = document.getElementById("hero-num");
+        numEl.textContent = shortDollars(snap.risk.quantifiedExposureCents);
+        numEl.className = "exposure-num" + (snap.risk.quantifiedExposureCents === 0 && snap.risk.uncappedTrapsCount === 0 ? " zero" : "");
+        document.getElementById("hero-sub").textContent =
+          snap.status === "VICTORY" ? "all clear" : "at risk";
+
+        const uncEl = document.getElementById("hero-uncapped");
+        if (snap.risk.uncappedTrapsCount > 0) {
+          uncEl.style.display = "inline-flex";
+          uncEl.textContent = "+ " + snap.risk.uncappedTrapsCount + " uncapped";
         } else {
-          injEl.innerHTML = "";
+          uncEl.style.display = "none";
         }
 
-        // Victory banner
-        const vicEl = document.getElementById("victory-box");
-        if (snap.status === "VICTORY") {
-          vicEl.innerHTML =
-            '<div class="victory-box"><strong>VICTORY — 0 Open Loopholes Remaining!</strong> ' +
-            'Every attack vector in <strong>' + esc(snap.title) + '</strong> is SEALED (' + esc(snap.risk.sealedSavedFormatted) +
-            ' quantified exposure neutralized, 0 UNCAPPED traps). ' +
-            '<a class="btn btn-green" style="margin-left:10px;text-decoration:none;display:inline-block;" href="' +
-            esc(API_BASE + "/api/export?gameId=" + encodeURIComponent(snap.gameId)) +
-            '">Download Pre-Sign Redline Patch (.md)</a></div>';
-        } else {
-          vicEl.innerHTML = "";
-        }
+        const fillEl = document.getElementById("progress-fill");
+        const pct = snap.clauses.length ? Math.round((snap.risk.sealedCount / snap.clauses.length) * 100) : 0;
+        fillEl.style.width = pct + "%";
+        fillEl.className = "progress-fill" + (snap.status === "VICTORY" ? " done" : "");
 
-        // HUD metrics (Quantified $ strictly separated from UNCAPPED)
-        document.getElementById("hud").innerHTML =
-          '<div class="metric"><div class="label">' + esc(snap.stakeLabel) + '</div><div class="val">' + esc(snap.risk.stakeFormatted) + '</div></div>' +
-          '<div class="metric"><div class="label">Quantified At Risk</div><div class="val" style="color:' + (snap.risk.quantifiedExposureCents > 0 ? "var(--red)" : "var(--green)") + ';">' + esc(snap.risk.quantifiedExposureFormatted) + '</div></div>' +
-          '<div class="metric"><div class="label">⚠ Uncapped Traps</div><div class="val" style="color:' + (snap.risk.uncappedTrapsCount > 0 ? "var(--amber)" : "var(--green)") + ';">' + esc(snap.risk.uncappedTrapsCount) + '</div></div>' +
-          '<div class="metric"><div class="label">Open Loopholes</div><div class="val">' + esc(snap.risk.openLoopholesCount) + ' / ' + esc(snap.risk.totalClauses) + '</div></div>' +
-          '<div class="metric"><div class="label">Clauses Sealed</div><div class="val" style="color:var(--green);">' + esc(snap.risk.sealedCount) + '</div></div>';
-
-        const fill = document.getElementById("hp-fill");
-        fill.style.width = snap.risk.remainingHpPercent + "%";
-        fill.className = "hp-fill" + (snap.risk.remainingHpPercent < 60 ? " danger" : "");
-        document.getElementById("hp-label").textContent =
-          "Protected Value vs " + snap.persona + " (" + snap.risk.remainingHpPercent + "%)";
-        document.getElementById("hp-sub").textContent =
-          snap.risk.uncappedTrapsCount > 0
-            ? snap.risk.uncappedTrapsCount + " UNCAPPED trap(s) tracked separately from dollar total"
-            : "Zero uncapped traps active";
-
-        // Linked Clause Warboard Graph
-        const board = document.getElementById("chain-board");
-        const parts = [];
+        // Clause track pills
+        const track = document.getElementById("clause-track");
+        const items = [];
         snap.clauses.forEach((c, idx) => {
-          const isActive = c.clauseId === snap.activeClauseId;
-          const isSel = c.clauseId === selectedClauseId;
-          const riskLabel = c.status === "SEALED"
-            ? "SEALED · $0.00"
-            : (c.uncapped ? "⚠ UNCAPPED" : formatCents(c.quantifiedCents));
-          parts.push(
-            '<button type="button" class="clause-node status-' + esc(c.status) + (isActive || isSel ? " active" : "") + '" data-clause="' + esc(c.clauseId) + '">' +
-              '<div class="node-head">' +
-                '<span class="node-id">' + esc(c.clauseId) + '</span>' +
-                '<span class="node-status st-' + esc(c.status) + '">' + esc(c.status) + '</span>' +
-              '</div>' +
-              '<div class="node-title">' + esc(c.heading) + '</div>' +
-              '<div class="node-risk">' + esc(riskLabel) + ' · ' + esc(c.vectorType) + '</div>' +
+          const val = c.status === "SEALED"
+            ? "Sealed"
+            : (c.uncapped ? "Uncapped" : shortDollars(c.quantifiedCents));
+          const sel = c.clauseId === selectedClauseId;
+          items.push(
+            '<button type="button" class="clause-pill st-' + esc(c.status) + (sel ? " selected" : "") + '" data-clause="' + esc(c.clauseId) + '">' +
+              '<span class="clause-pill-id">' + esc(c.clauseId) + '</span>' +
+              '<span class="clause-pill-val">' + esc(val) + '</span>' +
             '</button>'
           );
           if (idx < snap.clauses.length - 1) {
             const next = snap.clauses[idx + 1];
             const isPivot = snap.lastPivotFromClauseId === c.clauseId && snap.activeClauseId === next.clauseId;
-            parts.push(
-              '<span class="chain-arrow' + (isPivot ? " pivot-hot" : "") + '">' +
-                (isPivot ? "⚡ PIVOT ──▶" : "──▶") +
-              '</span>'
-            );
+            items.push('<span class="connector' + (isPivot ? " pivot" : "") + '">' + (isPivot ? "Pivot" : "›") + '</span>');
           }
         });
-        board.innerHTML = parts.join("");
-        board.querySelectorAll("button[data-clause]").forEach(btn => {
+        track.innerHTML = items.join("");
+        track.querySelectorAll("button[data-clause]").forEach(btn => {
           btn.addEventListener("click", () => {
             selectedClauseId = btn.dataset.clause;
-            renderGame();
+            render();
           });
         });
 
-        // Active clause detail + Advocate patches + Custom redline box
-        const clause = snap.clauses.find(c => c.clauseId === selectedClauseId) || snap.clauses[0];
-        const panel = document.getElementById("active-clause-panel");
-        if (clause) {
-          const latestAdv = [...snap.turns].reverse().find(t =>
-            t.targetClauseId === clause.clauseId && (t.role === "adversary")
-          );
-          const patchesHtml = clause.status === "SEALED"
-            ? '<div class="patch-card" style="border-color:rgba(16,185,129,0.5);"><h4>Sealed Redline Applied</h4><p style="color:#d1fae5;">' + esc(clause.appliedRedline || "") + '</p></div>'
-            : clause.patchOptions.map(p => (
-                '<div class="patch-card">' +
-                  '<h4>' + esc(p.label) + '</h4>' +
-                  '<p>' + esc(p.summary) + '</p>' +
-                  '<p style="color:#93c5fd;">Tradeoff: ' + esc(p.tradeoffNote) + '</p>' +
-                  '<button class="btn btn-green" type="button" data-patch="' + esc(p.id) + '" data-clause="' + esc(clause.clauseId) + '">Apply Advocate Patch → Seal ' + esc(clause.clauseId) + '</button>' +
-                '</div>'
-              )).join("");
-
-          const customForm = clause.status === "SEALED"
-            ? ""
-            : '<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">' +
-                '<label for="custom-redline-input" style="font-size:12.5px;font-weight:700;display:block;margin-bottom:6px;">Or write your own custom redline (Rebuttals used: ' + esc(clause.rebuttalCount) + '/1)</label>' +
-                '<textarea id="custom-redline-input" placeholder="Try a vague edit like: Landlord handles emergency repairs fairly. — watch Adversary exploit it!"></textarea>' +
-                '<div class="row" style="margin-top:8px;">' +
-                  '<button class="btn" id="btn-submit-redline" type="button">Challenge Adversary</button>' +
-                  '<span style="font-size:11px;color:var(--muted);">Checked by Adversary inside &lt;proposed_redline&gt; · 1 rebuttal cap</span>' +
-                '</div>' +
-              '</div>';
-
-          panel.innerHTML =
-            '<div class="row" style="justify-content:space-between;margin-bottom:6px;">' +
-              '<h2 style="margin:0;font-size:18px;">' + esc(clause.clauseId) + ' — ' + esc(clause.heading) + '</h2>' +
-              '<span class="node-status st-' + esc(clause.status) + '">' + esc(clause.status) + '</span>' +
-            '</div>' +
-            '<p style="margin:0 0 8px;color:var(--muted);font-size:12.5px;">Scenario: ' + esc(clause.scenarioPrompt) + '</p>' +
-            '<div class="quote-box">' + esc(clause.text) + '</div>' +
-            (latestAdv
-              ? '<div style="background:var(--red-soft);border:1px solid rgba(239,68,68,0.4);border-radius:8px;padding:10px 12px;font-size:12.5px;margin-bottom:12px;">' +
-                  '<strong style="color:#fca5a5;">' + esc(snap.persona) + ' (' + esc(latestAdv.action) + ' · ' + esc(latestAdv.groundingStatus) + '):</strong> ' +
-                  esc(latestAdv.message) +
-                '</div>'
-              : "") +
-            '<h3 style="margin:10px 0 8px;font-size:13px;text-transform:uppercase;color:var(--muted);letter-spacing:0.04em;">Advocate Structured Patches</h3>' +
-            patchesHtml +
-            customForm;
-
-          panel.querySelectorAll("button[data-patch]").forEach(btn => {
-            btn.addEventListener("click", () => applyPatch(btn.dataset.clause, btn.dataset.patch));
-          });
-          const redlineBtn = document.getElementById("btn-submit-redline");
-          if (redlineBtn) {
-            redlineBtn.addEventListener("click", () => submitRedline(clause.clauseId));
-          }
+        // Conditional banner (only injection alert or victory)
+        const bannerSlot = document.getElementById("banner-slot");
+        if (snap.injectionFindings && snap.injectionFindings.length > 0) {
+          bannerSlot.innerHTML =
+            '<div class="banner banner-inj">' +
+              '<span>Prompt injection blocked inside ' + esc(snap.injectionFindings.map(f => f.clauseId).join(", ")) + '</span>' +
+              '<span class="tonal-tag tag-open">Isolated</span>' +
+            '</div>';
+        } else if (snap.status === "VICTORY") {
+          bannerSlot.innerHTML =
+            '<div class="banner banner-win">' +
+              '<span>' + esc(snap.title) + ' cleared · ' + esc(snap.risk.sealedSavedFormatted) + ' protected</span>' +
+              '<a class="btn-primary" style="display:inline-flex;align-items:center;text-decoration:none;background:var(--md-sealed-ink);" href="' +
+                esc(API_BASE + "/api/export?gameId=" + encodeURIComponent(snap.gameId)) +
+              '">Download patch (.md)</a>' +
+            '</div>';
+        } else {
+          bannerSlot.innerHTML = "";
         }
 
-        // Turn log (auto-scroll to newest turn)
-        const logEl = document.getElementById("turn-log");
-        logEl.innerHTML = snap.turns.map(t => (
-          '<div class="turn-item role-' + esc(t.role) + '">' +
-            '<div class="turn-meta">' +
-              '<span>T' + esc(t.turnNumber) + ' · ' + esc(t.role.toUpperCase()) + ' · ' + esc(t.action) + (t.flawCategory ? " [" + esc(t.flawCategory) + "]" : "") + '</span>' +
-              '<span>' + esc(t.targetClauseId || "") + ' · ' + esc(t.groundingStatus) + '</span>' +
-            '</div>' +
-            '<div>' + esc(t.message) + '</div>' +
-          '</div>'
-        )).join("");
-        logEl.scrollTop = logEl.scrollHeight;
+        // Left card: Active Clause & Actions
+        const clause = snap.clauses.find(c => c.clauseId === selectedClauseId) || snap.clauses[0];
+        const statusText = clause.status === "SEALED" ? "Sealed" : (clause.status === "AT_RISK" ? "At risk" : "Open");
+        const statusCls = clause.status === "SEALED" ? "tag-sealed" : (clause.status === "AT_RISK" ? "tag-risk" : "tag-open");
+
+        let actionsHtml = "";
+        if (clause.status === "SEALED") {
+          actionsHtml = '<div class="quote-surface" style="background:var(--md-sealed-bg);color:#0F5127;"><strong>Patched:</strong> ' + esc(clause.appliedRedline || "") + '</div>';
+        } else {
+          actionsHtml =
+            '<div class="actions-stack">' +
+              clause.patchOptions.slice(0, 2).map((p, idx) => (
+                '<div class="patch-row">' +
+                  '<span class="patch-label">' + esc(p.label) + '</span>' +
+                  '<button type="button" class="' + (idx === 0 ? "btn-primary" : "btn-tonal") + '" data-action="patch" data-clause="' + esc(clause.clauseId) + '" data-patch="' + esc(p.id) + '">Seal</button>' +
+                '</div>'
+              )).join("") +
+              '<form class="composer" id="redline-form">' +
+                '<input id="custom-redline-input" type="text" placeholder="Write your own fix (' + esc(clause.rebuttalCount) + '/1 rebuttal)" />' +
+                '<button class="btn-tonal" id="btn-submit-redline" type="submit">Send</button>' +
+              '</form>' +
+            '</div>';
+        }
+
+        document.getElementById("clause-card").innerHTML =
+          '<div class="card-head">' +
+            '<h2 class="card-title">' + esc(clause.clauseId) + ' · ' + esc(clause.heading) + '</h2>' +
+            '<span class="tonal-tag ' + statusCls + '">' + statusText + '</span>' +
+          '</div>' +
+          '<div class="quote-surface">' + esc(clause.text) + '</div>' +
+          actionsHtml;
+
+        document.querySelectorAll("button[data-action='patch']").forEach(btn => {
+          btn.addEventListener("click", () => applyPatch(btn.dataset.clause, btn.dataset.patch));
+        });
+        const form = document.getElementById("redline-form");
+        if (form) {
+          form.addEventListener("submit", (e) => {
+            e.preventDefault();
+            submitRedline(clause.clauseId);
+          });
+        }
+
+        // Right card: Counterparty + compact trace + OpenClaw pill
+        const latestAdv = [...snap.turns].reverse().find(t => t.role === "adversary");
+        const isVictory = snap.status === "VICTORY";
+        const speechCls = isVictory ? "adv-speech sealed" : (busy ? "adv-speech thinking" : "adv-speech");
+        const speechBody = isVictory
+          ? "No open loopholes left."
+          : (latestAdv ? latestAdv.message : "Waiting for turn.");
+        const advTag = latestAdv && latestAdv.action === "REDLINE_EXPLOIT" && latestAdv.flawCategory
+          ? '<span class="tonal-tag tag-risk">' + esc(latestAdv.flawCategory.replace(/_/g, " ")) + '</span>'
+          : (latestAdv && latestAdv.groundingStatus === "VERIFIED"
+            ? '<span class="tonal-tag tag-sealed">Quote verified</span>'
+            : '<span class="tonal-tag tag-neutral">' + esc(snap.risk.sealedCount + "/" + snap.clauses.length + " sealed") + '</span>');
+
+        const recentTurns = snap.turns.slice(-4).reverse();
+        const traceHtml = recentTurns.map(t => {
+          const actionLabel =
+            t.action === "ATTACK" ? "Attack" :
+            t.action === "PIVOT" ? "Pivot" :
+            t.action === "STRUCTURED_PATCH" ? "Sealed" :
+            t.action === "CUSTOM_REDLINE" ? "Custom edit" :
+            t.action === "REDLINE_EXPLOIT" ? "Exploit" :
+            t.action === "REDLINE_SEALED" ? "Accepted" :
+            t.action === "GUARDRAIL_CANCEL" ? "Blocked" :
+            t.action === "VICTORY" ? "Cleared" : "Reset";
+          return (
+            '<div class="trace-item">' +
+              '<span><strong>' + esc(actionLabel) + '</strong> ' + esc(t.targetClauseId || "") + '</span>' +
+              '<span>' + esc(t.groundingStatus === "CANCELLED" ? "Blocked" : (t.groundingStatus === "VERIFIED" ? "Verified" : "T" + t.turnNumber)) + '</span>' +
+            '</div>'
+          );
+        }).join("");
+
+        document.getElementById("adversary-card").innerHTML =
+          '<div class="card-head">' +
+            '<h2 class="card-title">' + esc(snap.persona) + '</h2>' +
+            advTag +
+          '</div>' +
+          '<div class="loading-bar' + (busy ? " show" : "") + '" id="loading-bar"></div>' +
+          '<div class="' + speechCls + '">' + esc(speechBody) + '</div>' +
+          '<div class="trace-list" id="turn-trace">' + traceHtml + '</div>' +
+          '<div class="openclaw-bar">' +
+            '<span class="toast' + (toastErr ? " err" : "") + '" id="live-toast">' + esc(toastMsg) + '</span>' +
+            '<button type="button" class="btn-text" id="btn-card-proof" style="font-size:12px;">OpenClaw proof</button>' +
+          '</div>';
+
+        document.getElementById("btn-card-proof").addEventListener("click", () => {
+          document.getElementById("proof-dialog").showModal();
+        });
       }
 
+      document.getElementById("btn-open-proof").addEventListener("click", () => {
+        document.getElementById("proof-dialog").showModal();
+      });
+      document.getElementById("btn-close-proof").addEventListener("click", () => {
+        document.getElementById("proof-dialog").close();
+      });
+      document.getElementById("btn-close-paste").addEventListener("click", () => {
+        document.getElementById("paste-dialog").close();
+      });
       document.getElementById("btn-start-paste").addEventListener("click", startPasted);
       document.getElementById("btn-load-injection").addEventListener("click", () => {
-        document.getElementById("paste-title").value = "Lease (Prompt-Injection Test)";
+        document.getElementById("paste-title").value = "Lease (injection test)";
         document.getElementById("paste-persona").value = "Landlord";
         document.getElementById("paste-stake").value = "2000";
         document.getElementById("paste-text").value = BOOT.injectionSample;
-        toast("Loaded injection sample — click Start Fight to test isolation.");
       });
-      document.getElementById("btn-reset").addEventListener("click", resetFight);
-      document.getElementById("btn-test-bluff").addEventListener("click", testBluffRail);
-      document.getElementById("btn-export").addEventListener("click", () => {
+      document.getElementById("btn-modal-bluff").addEventListener("click", () => runBluffTest(true));
+      document.getElementById("btn-footer-bluff").addEventListener("click", () => runBluffTest(false));
+      document.getElementById("btn-footer-reset").addEventListener("click", resetFight);
+      document.getElementById("btn-footer-export").addEventListener("click", () => {
         if (!currentGame) return;
         window.location.href = API_BASE + "/api/export?gameId=" + encodeURIComponent(currentGame.gameId);
       });
 
-      renderContractPicker();
+      renderNav();
       startContract(BOOT.contracts[0].id);
     })();
   </script>

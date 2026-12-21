@@ -6,18 +6,17 @@
 
 Paste any rental lease, freelance MSA, or SaaS/vendor agreement into **OpenClaw** and fight an adversarial Landlord, Client, or Vendor bot before you sign. Every loophole you patch locks that clause deterministically and forces the isolated **Adversary** agent to pivot live to the next open clause (`§14.2 ──▶ §19.4 ──▶ §22`) — or stress-test your own custom plain-English redline — until zero traps remain.
 
-## Try It Keyless in 1 Command (`OFFLINE REPLAY MODE`)
+## Try It Keyless in 1 Command (`Replay`) or Live in OpenClaw Gateway
 
 ```bash
 git clone https://github.com/sagarrathi16/clausequest.git
 cd clausequest
-npm install
-npm run build
-npm test
-npm run demo:offline
+npm install && npm run build && npm test && npm run demo:offline
 ```
 
-Open `http://127.0.0.1:18799/plugins/clausequest` (runs against a zero-dependency local `127.0.0.1` OpenAI-compatible replay server visibly badged **`OFFLINE REPLAY MODE`**, zero API key required).
+- **Keyless Replay (`OFFLINE REPLAY MODE`):** `npm run demo:offline` → `http://127.0.0.1:18799/plugins/clausequest`
+- **Live Requesty Runner (no Gateway setup):** `npm run demo:live` → `http://127.0.0.1:18799/plugins/clausequest`
+- **Full Native OpenClaw `2026.11.7` Gateway (used in live video):** Configure `~/.openclaw-clausequest/openclaw.json` from [openclaw.profile.json5](./openclaw.profile.json5), link/enable plugin, run `openclaw --profile clausequest gateway --port 47066`, and open `http://127.0.0.1:47066/plugins/clausequest` (`LIVE_REQUESTY` via `runEmbeddedAgent` on `agent:adversary:main` + `grounding=VERIFIED`).
 
 ## How It Works (`OpenClaw 2026.11.7` · Pure Node.js + TypeScript)
 

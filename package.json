@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test tests/**/*.test.ts",
     "demo:offline": "node scripts/demo-offline.ts",
+    "demo:live": "node scripts/demo-live.ts",
     "benchmark": "node scripts/run-benchmark.ts",
     "plugin:inspect": "npm run build && openclaw --profile clausequest plugins inspect clausequest --runtime --json"
   },

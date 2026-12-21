@@ -216,35 +216,58 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 
 function createDefaultGatewayRunner(
   api: OpenClawPluginApi,
+  modelId: string,
 ): AgentPromptRunner | null {
   const agentRuntime = api.runtime?.agent;
   if (!agentRuntime?.runEmbeddedAgent) {
     return null;
   }
-  return async ({ agentId, sessionId, prompt, gameId }) => {
-    const workspaceDir = agentRuntime.resolveAgentWorkspaceDir
-      ? agentRuntime.resolveAgentWorkspaceDir(api.config, agentId)
-      : resolve(api.rootDir ?? process.cwd(), "agents", agentId);
-    const result = await agentRuntime.runEmbeddedAgent!({
-      sessionId,
-      sessionKey: `agent:${agentId}:clausequest:${gameId}`,
-      agentId,
-      workspaceDir,
-      prompt,
-      config: api.config,
-      timeoutMs: 60_000,
-      disableTools: true,
-      sessionPersistence: "detached",
-    });
-    const text = (result.payloads ?? [])
-      .map((p) => p.text ?? "")
-      .join("\n")
-      .trim();
-    if (!text) {
-      throw new Error(`OpenClaw embedded agent "${agentId}" returned an empty response.`);
-    }
-    return text;
+  const slashIdx = modelId.indexOf("/");
+  const provider = slashIdx > 0 ? modelId.slice(0, slashIdx) : undefined;
+  const model = slashIdx > 0 ? modelId.slice(slashIdx + 1) : modelId;
+
+  let queue: Promise<unknown> = Promise.resolve();
+  const serialize = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const next = queue.then(fn, fn);
+    queue = next.catch(() => {});
+    return next;
   };
+
+  return ({ agentId, sessionId, prompt }) =>
+    serialize(async () => {
+      const workspaceDir = agentRuntime.resolveAgentWorkspaceDir
+        ? agentRuntime.resolveAgentWorkspaceDir(api.config, agentId)
+        : resolve(api.rootDir ?? process.cwd(), "agents", agentId);
+      const agentDir = agentRuntime.resolveAgentDir
+        ? agentRuntime.resolveAgentDir(api.config, agentId)
+        : undefined;
+      // Reuse the canonical admitted agent session so OpenClaw's SQLite ownership guard passes cleanly.
+      const sessionKey = `agent:${agentId}:main`;
+      const result = await agentRuntime.runEmbeddedAgent!({
+        runId: `cq-${sessionId}`,
+        sessionId,
+        sessionKey,
+        agentId,
+        agentDir,
+        workspaceDir,
+        cwd: workspaceDir,
+        prompt,
+        provider,
+        model,
+        config: api.config,
+        timeoutMs: 75_000,
+        disableTools: true,
+        sessionPersistence: "detached",
+      });
+      const text = (result.payloads ?? [])
+        .map((p) => p.text ?? "")
+        .join("\n")
+        .trim();
+      if (!text) {
+        throw new Error(`OpenClaw embedded agent "${agentId}" returned an empty response.`);
+      }
+      return text;
+    });
 }
 
 export function createClauseQuestService(
@@ -260,7 +283,7 @@ export function createClauseQuestService(
   const mode = resolveMode(api, opts);
   const modelId = resolveModelId(api, opts, mode);
   const runner: AgentPromptRunner | null =
-    opts.modelRunner ?? createDefaultGatewayRunner(api);
+    opts.modelRunner ?? createDefaultGatewayRunner(api, modelId);
 
   async function runAdversaryAttackTurn(
     gameId: string,

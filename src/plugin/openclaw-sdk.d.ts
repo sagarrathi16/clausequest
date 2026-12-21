@@ -130,11 +130,17 @@ declare module "openclaw/plugin-sdk/plugin-entry" {
   }
 
   export interface RunEmbeddedAgentParams {
+    runId: string;
     sessionId: string;
     sessionKey?: string;
+    sessionFile?: string;
     agentId?: string;
+    agentDir?: string;
     workspaceDir: string;
+    cwd?: string;
     prompt: string;
+    provider?: string;
+    model?: string;
     config?: OpenClawConfig;
     timeoutMs: number;
     disableTools?: boolean;
@@ -170,6 +176,7 @@ declare module "openclaw/plugin-sdk/plugin-entry" {
     runtime?: {
       version?: string;
       agent?: {
+        resolveAgentDir?: (cfg: OpenClawConfig, agentId: string) => string;
         resolveAgentWorkspaceDir?: (cfg: OpenClawConfig, agentId: string) => string;
         runEmbeddedAgent?: (params: RunEmbeddedAgentParams) => Promise<EmbeddedAgentRunResult>;
       };
