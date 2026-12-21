@@ -28,9 +28,11 @@ import { extractTextFromPdfBytes } from "../src/core/pdf-extract.ts";
 import { startOfflineReplayServer } from "../src/core/replay-server.ts";
 import { ClauseStore } from "../src/core/store.ts";
 import {
+  ModelApiError,
   TRUSTED_POLICY_ID,
   WARBOARD_ROUTE_PREFIX,
   createWarboardHttpHandler,
+  formatModelApiError,
   registerClauseQuestPlugin,
 } from "../src/plugin/register.ts";
 import { renderWarboardHtml } from "../src/ui/warboard.ts";
@@ -176,7 +178,13 @@ describe("ClauseEngine deterministic math & parsing", () => {
     assert.equal(withSections.clauses[0]!.quantifiedCents, 45000);
     assert.equal(withSections.clauses[1]!.clauseId, "Section 9");
     assert.equal(withSections.clauses[1]!.uncapped, true);
-    assert.deepEqual(withSections.clauses[0]!.chainsTo, ["Section 9"]);
+    assert.deepEqual(withSections.clauses[0]!.chainsTo, []);
+
+    const withExplicitRef = parseContractText(
+      `§3.1 Repair Cap\nTenant pays $450.00 for repairs. See Section 9 for fees.\n\nSection 9 Legal Fees\nCustomer reimburses attorneys' fees without monetary limit.`,
+      { title: "Test Lease With Ref", stakeCents: 200000 },
+    );
+    assert.deepEqual(withExplicitRef.clauses[0]!.chainsTo, ["Section 9"]);
 
     const paragraphs = parseContractText(
       `Client may withhold $1,500.00 at its sole discretion.\n\nContract automatically renews with a $2,500.00 cancellation fee.`,
@@ -418,6 +426,12 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
     const service = registerClauseQuestPlugin(mock.api, {
       mode: "OFFLINE_REPLAY",
       modelId: "clausequest-offline-replay",
+      modelRunner: async () =>
+        JSON.stringify({
+          targetClauseId: "§22",
+          citedQuote: "60 days prior to Lease",
+          attackLine: "Under §22, certified notice 60 days ahead risks $1,150.00.",
+        }),
     });
 
     assert.deepEqual(mock.registeredTools, [
@@ -760,23 +774,181 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
     }
   });
 
-  it("fails closed when counterparty runner is unavailable so appliedRedline is never mutated unverified", async () => {
-    const mock = makeMockApi(":memory:");
-    const service = registerClauseQuestPlugin(mock.api, {
-      mode: "OFFLINE_REPLAY",
+  it("fails closed with explicit ModelApiError when counterparty runner is unavailable or rate-limited (no canned fallbacks, no false VERIFIED)", async () => {
+    // 1. formatModelApiError produces crisp professional messages for common API failures.
+    const e429 = formatModelApiError(new Error("HTTP 429 Too Many Requests: rate limit exceeded"));
+    assert.equal(e429.httpStatus, 429);
+    assert.equal(e429.code, "RATE_LIMITED");
+    assert.match(e429.message, /too many requests/i);
+
+    const e402 = formatModelApiError(new Error("HTTP 402 Payment Required insufficient credits"));
+    assert.equal(e402.httpStatus, 402);
+    assert.equal(e402.code, "QUOTA_EXHAUSTED");
+
+    const e401 = formatModelApiError(new Error("HTTP 401 Invalid API key"));
+    assert.equal(e401.httpStatus, 401);
+
+    const eInactive = formatModelApiError(new Error("HTTP 404 model not found / inactive model"));
+    assert.equal(eInactive.httpStatus, 503);
+    assert.match(eInactive.message, /inactive|unavailable/i);
+
+    const e503 = formatModelApiError(new Error("HTTP 503 Service Unavailable"));
+    assert.equal(e503.httpStatus, 503);
+
+    const eTimeout = formatModelApiError(new Error("Request timed out after 75000ms"));
+    assert.equal(eTimeout.code, "CONNECTION_FAILED");
+
+    // 2. No runner connected -> explicit NO_MODEL_CONNECTED error, ZERO fake turns or edits.
+    const mockNoRunner = makeMockApi(":memory:");
+    const noRunnerService = registerClauseQuestPlugin(mockNoRunner.api, {
+      mode: "LIVE_REQUESTY",
       modelId: "no-runner",
     });
     try {
-      const started = await service.startGame({ contractId: "apartment-lease" });
-      const res = await service.submitClauseProposal({
-        gameId: started.gameId,
-        clauseId: "§22",
-        formalText: "Month-to-month renewal with 30 days email notice and $0.00 penalty.",
-      });
-      assert.equal(res.agreed, false);
-      const c22 = res.snapshot.clauses.find((c) => c.clauseId === "§22")!;
+      await assert.rejects(
+        () => noRunnerService.startGame({ contractId: "apartment-lease" }),
+        (err: unknown) => err instanceof ModelApiError && err.code === "NO_MODEL_CONNECTED",
+      );
+      const saved = noRunnerService.store.getLatestGame()!;
+      assert.equal(saved.turns.length, 0, "Must NOT insert a canned opening attack when no runner exists");
+      await assert.rejects(
+        () =>
+          noRunnerService.submitClauseProposal({
+            gameId: saved.gameId,
+            clauseId: "§22",
+            formalText: "Month-to-month renewal with 30 days email notice and $0.00 penalty.",
+          }),
+        (err: unknown) => err instanceof ModelApiError && err.code === "NO_MODEL_CONNECTED",
+      );
+      const c22 = noRunnerService.store.getGame(saved.gameId)!.clauses.find((c) => c.clauseId === "§22")!;
       assert.equal(c22.status, "OPEN");
       assert.equal(c22.appliedRedline, null);
+    } finally {
+      noRunnerService.store.close();
+    }
+
+    // 3. Live 429 rate-limit during start / debate / coach / proposal -> HTTP 429 with clean message,
+    //    NO canned reply, NO fake coach card, NO false VERIFIED badge!
+    let should429 = false;
+    const mock429 = makeMockApi(":memory:");
+    const svc429 = registerClauseQuestPlugin(mock429.api, {
+      mode: "LIVE_REQUESTY",
+      modelId: "requesty/requesty-free",
+      modelRunner: async () => {
+        if (should429) {
+          throw new Error("HTTP 429 Too Many Requests");
+        }
+        return JSON.stringify({
+          targetClauseId: "§22",
+          citedQuote: "60 days prior to Lease",
+          attackLine: "Under §22, 60 days notice puts $1,150.00 at risk.",
+        });
+      },
+    });
+    const handler429 = createWarboardHttpHandler(svc429);
+    try {
+      const sCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/start`, {
+        contractId: "apartment-lease",
+      });
+      await handler429(sCall.req, sCall.res);
+      const snap = JSON.parse((await sCall.done()).text);
+
+      should429 = true;
+      const debCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/debate`, {
+        gameId: snap.gameId,
+        clauseId: "§22",
+        message: "Can we switch notice to 30 days email?",
+      });
+      await handler429(debCall.req, debCall.res);
+      const debRes = await debCall.done();
+      assert.equal(debRes.status, 429);
+      const debBody = JSON.parse(debRes.text);
+      assert.equal(debBody.code, "RATE_LIMITED");
+      assert.match(debBody.error, /too many requests/i);
+      assert.equal(
+        debBody.snapshot.turns.filter((t: { action: string }) => t.action === "DEBATE_REPLY").length,
+        0,
+        "Must NOT fabricate a canned debate reply on HTTP 429",
+      );
+
+      const coachCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/coach`, {
+        gameId: snap.gameId,
+        clauseId: "§22",
+        mode: "coach",
+      });
+      await handler429(coachCall.req, coachCall.res);
+      const coachRes = await coachCall.done();
+      assert.equal(coachRes.status, 429);
+      const coachBody = JSON.parse(coachRes.text);
+      assert.equal(
+        coachBody.snapshot.turns.filter((t: { channel: string }) => t.channel === "private_coach").length,
+        0,
+        "Must NOT emit a hardcoded coach fallback or fake VERIFIED badge on HTTP 429",
+      );
+
+      const propCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/redline`, {
+        gameId: snap.gameId,
+        clauseId: "§22",
+        redlineText: "Month-to-month renewal with 30 days email notice and $0.00 penalty.",
+      });
+      await handler429(propCall.req, propCall.res);
+      const propRes = await propCall.done();
+      assert.equal(propRes.status, 429);
+      const c22AfterProp = svc429.store.getGame(snap.gameId)!.clauses.find((c) => c.clauseId === "§22")!;
+      assert.equal(c22AfterProp.status, "OPEN", "API outage must NOT falsely flip clause status to AT_RISK");
+      assert.equal(c22AfterProp.appliedRedline, null);
+    } finally {
+      svc429.store.close();
+    }
+
+    // 4. Uploaded contracts never receive hardcoded patchOptions, fake $2,000 stake, or fake sequential chainsTo.
+    const nonUsd = parseContractText(
+      `§1. Delivery\nContractor delivers the web app within 30 days.\n\n§2. Confidentiality\nBoth sides keep pricing confidential for 2 years.`,
+      { title: "Non-USD Agreement" },
+    );
+    assert.equal(nonUsd.stakeCents, 0, "Must NOT fabricate $2,000.00 when no $ amount appears");
+    assert.deepEqual(nonUsd.clauses[0]!.patchOptions, [], "Must NOT attach hardcoded patch templates");
+    assert.deepEqual(nonUsd.clauses[0]!.chainsTo, [], "Must NOT fabricate sequential dependency links");
+    assert.deepEqual(nonUsd.clauses[1]!.chainsTo, []);
+  });
+
+  it("retries Advocate once on malformed JSON and succeeds without falling back to hardcoded patchOptions", async () => {
+    let calls = 0;
+    const mock = makeMockApi(":memory:");
+    const service = registerClauseQuestPlugin(mock.api, {
+      mode: "LIVE_REQUESTY",
+      modelId: "requesty/requesty-free",
+      modelRunner: async ({ agentId }) => {
+        if (agentId === "adversary") {
+          return JSON.stringify({
+            targetClauseId: "§22",
+            citedQuote: "60 days prior to Lease",
+            attackLine: "Under §22, certified notice risks $1,150.00.",
+          });
+        }
+        calls += 1;
+        if (calls === 1) return "not json at all";
+        return JSON.stringify({
+          weaknessFound: "60-day certified mail is overly rigid.",
+          suggestedArgument: "Propose 30-day email opt-out with $0.00 penalty.",
+          draftClauseText: "Either party may end renewal with 30 days email notice and $0.00 penalty.",
+          tradeoffNote: "Keeps 30 days notice while removing the penalty.",
+        });
+      },
+    });
+    try {
+      const started = await service.startGame({ contractId: "apartment-lease" });
+      const res = await service.askAdvocate({
+        gameId: started.gameId,
+        clauseId: "§22",
+        mode: "coach",
+      });
+      assert.equal(calls, 2);
+      assert.equal(res.coachTurn.groundingStatus, "VERIFIED");
+      assert.equal(
+        res.coachTurn.metadata?.draftClauseText,
+        "Either party may end renewal with 30 days email notice and $0.00 penalty.",
+      );
     } finally {
       service.store.close();
     }
@@ -993,9 +1165,17 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       `Expected full multi-line §6 body, got: ${parsed.clauses[5]!.text}`,
     );
 
-    // Verify POST /api/upload-pdf end-to-end.
+    // Verify POST /api/upload-pdf end-to-end with an active modelRunner.
     const mock = makeMockApi(":memory:");
-    const service = registerClauseQuestPlugin(mock.api, { mode: "OFFLINE_REPLAY" });
+    const service = registerClauseQuestPlugin(mock.api, {
+      mode: "OFFLINE_REPLAY",
+      modelRunner: async () =>
+        JSON.stringify({
+          targetClauseId: "§3",
+          citedQuote: "without itemized receipts",
+          attackLine: "Under §3, Landlord may deduct $850.00 without itemized receipts.",
+        }),
+    });
     const handler = createWarboardHttpHandler(service);
     try {
       const call = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/upload-pdf`, {

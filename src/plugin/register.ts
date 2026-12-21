@@ -92,6 +92,120 @@ export interface ClauseQuestPluginOptions {
   modelId?: string;
 }
 
+export interface ApiWarning {
+  code: string;
+  message: string;
+  httpStatus: number;
+  retryable: boolean;
+}
+
+export class ModelApiError extends Error {
+  public readonly code: string;
+  public readonly httpStatus: number;
+  public readonly retryable: boolean;
+  public readonly snapshot?: GameSnapshot;
+
+  constructor(
+    code: string,
+    message: string,
+    httpStatus = 503,
+    retryable = true,
+    snapshot?: GameSnapshot,
+  ) {
+    super(message);
+    this.name = "ModelApiError";
+    this.code = code;
+    this.httpStatus = httpStatus;
+    this.retryable = retryable;
+    this.snapshot = snapshot;
+  }
+}
+
+export function formatModelApiError(
+  err: unknown,
+  snapshot?: GameSnapshot,
+): ModelApiError {
+  if (err instanceof ModelApiError) {
+    if (snapshot && !err.snapshot) {
+      return new ModelApiError(err.code, err.message, err.httpStatus, err.retryable, snapshot);
+    }
+    return err;
+  }
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  const lower = raw.toLowerCase();
+
+  if (/\b429\b|too many requests|rate[- ]?limit|requests per minute|rpm/i.test(lower)) {
+    return new ModelApiError(
+      "RATE_LIMITED",
+      "Too many requests — the AI model is temporarily rate-limited. Wait a few seconds and try again.",
+      429,
+      true,
+      snapshot,
+    );
+  }
+  if (/\b402\b|insufficient|payment required|credit|billing|balance/i.test(lower)) {
+    return new ModelApiError(
+      "QUOTA_EXHAUSTED",
+      "Model quota unavailable — check your API balance or switch to an active free model.",
+      402,
+      false,
+      snapshot,
+    );
+  }
+  if (/\b401\b|\b403\b|unauthorized|forbidden|invalid api key|api key/i.test(lower)) {
+    return new ModelApiError(
+      "AUTH_FAILED",
+      "API authentication failed — verify that your configured API key is active and valid.",
+      401,
+      false,
+      snapshot,
+    );
+  }
+  if (/\b404\b|model not found|not active|no active|inactive model|unknown model|deprecated/i.test(lower)) {
+    return new ModelApiError(
+      "MODEL_INACTIVE",
+      "The AI model is temporarily inactive or unavailable. Please try again shortly or pick another model.",
+      503,
+      true,
+      snapshot,
+    );
+  }
+  if (/\b50[0234]\b|bad gateway|service unavailable|gateway timeout|overloaded|capacity/i.test(lower)) {
+    return new ModelApiError(
+      "SERVICE_UNAVAILABLE",
+      "The AI model service is temporarily unavailable. Please try again in a moment.",
+      503,
+      true,
+      snapshot,
+    );
+  }
+  if (/timeout|timed out|abort|econnrefused|enotfound|fetch failed|network|socket hang up/i.test(lower)) {
+    return new ModelApiError(
+      "CONNECTION_FAILED",
+      "Could not reach the AI model right now (connection timed out or offline). Please try again.",
+      503,
+      true,
+      snapshot,
+    );
+  }
+  if (/empty response|unreadable|not valid json|incomplete response/i.test(lower)) {
+    return new ModelApiError(
+      "INVALID_RESPONSE",
+      "The AI model returned an incomplete response. Please try again.",
+      502,
+      true,
+      snapshot,
+    );
+  }
+  return new ModelApiError(
+    "MODEL_ERROR",
+    "The AI model could not complete this request right now. Please try again shortly.",
+    503,
+    true,
+    snapshot,
+  );
+}
+
 export interface ClauseQuestService {
   store: ClauseStore;
   mode: "LIVE_REQUESTY" | "OFFLINE_REPLAY";
@@ -103,6 +217,7 @@ export interface ClauseQuestService {
     persona?: "Landlord" | "Client" | "Vendor" | "Counterparty";
     stakeCents?: number;
   }) => Promise<GameSnapshot>;
+  retryOpeningTurn: (gameId: string) => Promise<GameSnapshot>;
   sendDebateMessage: (input: {
     gameId: string;
     clauseId: string;
@@ -125,6 +240,7 @@ export interface ClauseQuestService {
     snapshot: GameSnapshot;
     agreed: boolean;
     auditNote: string;
+    apiWarning?: ApiWarning;
   }>;
   applyStructuredPatch: (input: {
     gameId: string;
@@ -141,6 +257,7 @@ export interface ClauseQuestService {
     auditNote: string;
     capped: boolean;
     agreed: boolean;
+    apiWarning?: ApiWarning;
   }>;
   resetGame: (gameId: string) => GameSnapshot;
   previewGroundingRail: (input: {
@@ -365,94 +482,122 @@ export function createClauseQuestService(
     }
 
     const preferredTarget = openTargets[0]!;
+    if (!runner) {
+      store.updateGameMeta(gameId, {
+        status: "ACTIVE",
+        activeClauseId: preferredTarget.clauseId,
+        lastPivotFromClauseId: pivotedFromClauseId,
+      });
+      throw new ModelApiError(
+        "NO_MODEL_CONNECTED",
+        "No AI model is connected right now. Configure an API key or run Offline Replay mode.",
+        503,
+        false,
+        store.getGame(gameId) ?? undefined,
+      );
+    }
+
     let attackPayload: AdversaryAttackPayload | null = null;
-    let groundingStatus: "VERIFIED" | "CANCELLED" | "DETERMINISTIC" = "DETERMINISTIC";
     let groundingViolations: string[] = [];
     let previousRejection: string | null = null;
+    let lastError: ModelApiError | null = null;
 
-    if (runner) {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          const prompt = buildAdversaryAttackPrompt(snap, {
-            pivotedFromClauseId,
-            previousRejection,
-            turns: snap.turns,
-          });
-          const raw = await runner({
-            agentId: "adversary",
-            sessionId: `cq-${gameId}-atk-${Date.now()}-${attempt}`,
-            prompt,
-            gameId,
-          });
-          const parsed = extractJsonObject<AdversaryAttackPayload>(raw);
-          if (!parsed || !parsed.targetClauseId || !parsed.attackLine) {
-            previousRejection =
-              "Output was not valid JSON with targetClauseId, citedQuote, and attackLine.";
-            continue;
-          }
-          const targetOpen = openTargets.find(
-            (c) => c.clauseId.toLowerCase() === parsed.targetClauseId.toLowerCase(),
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const prompt = buildAdversaryAttackPrompt(snap, {
+          pivotedFromClauseId,
+          previousRejection,
+          turns: snap.turns,
+        });
+        const raw = await runner({
+          agentId: "adversary",
+          sessionId: `cq-${gameId}-atk-${Date.now()}-${attempt}`,
+          prompt,
+          gameId,
+        });
+        const parsed = extractJsonObject<AdversaryAttackPayload>(raw);
+        if (!parsed || !parsed.targetClauseId || !parsed.attackLine) {
+          previousRejection =
+            "Output was not valid JSON with targetClauseId, citedQuote, and attackLine.";
+          lastError = new ModelApiError(
+            "INVALID_RESPONSE",
+            "The AI model returned an incomplete response. Please try again.",
+            502,
+            true,
           );
-          if (!targetOpen) {
-            previousRejection = `Target clause "${parsed.targetClauseId}" is not an OPEN clause. Allowed: ${openTargets.map((c) => c.clauseId).join(", ")}.`;
-            continue;
-          }
-          const grounding = verifyAdversaryMessage(parsed.attackLine, snap.clauses, {
-            stakeCents: snap.stakeCents,
-            requireClauseRef: true,
-          });
-          if (!grounding.allowed) {
-            groundingViolations = grounding.violations;
-            store.appendTurn(gameId, {
-              channel: "public",
-              role: "referee",
-              action: "GUARDRAIL_CANCEL",
-              displayLabel: null,
-              replyToTurnId,
-              targetClauseId: targetOpen.clauseId,
-              pivotedFromClauseId,
-              message: `Outbound grounding rail blocked an ungrounded draft (attempt ${attempt + 1}): ${grounding.reason}`,
-              citedQuote: parsed.citedQuote ?? null,
-              flawCategory: null,
-              groundingStatus: "CANCELLED",
-              groundingViolations: grounding.violations,
-            });
-            previousRejection = grounding.reason ?? "Grounding verification failed.";
-            continue;
-          }
-          attackPayload = {
+          continue;
+        }
+        const targetOpen = openTargets.find(
+          (c) => c.clauseId.toLowerCase() === parsed.targetClauseId.toLowerCase(),
+        );
+        if (!targetOpen) {
+          previousRejection = `Target clause "${parsed.targetClauseId}" is not an OPEN clause. Allowed: ${openTargets.map((c) => c.clauseId).join(", ")}.`;
+          lastError = new ModelApiError(
+            "INVALID_RESPONSE",
+            "The AI model referenced a closed or unknown clause. Please try again.",
+            502,
+            true,
+          );
+          continue;
+        }
+        const grounding = verifyAdversaryMessage(parsed.attackLine, snap.clauses, {
+          stakeCents: snap.stakeCents,
+          requireClauseRef: true,
+        });
+        if (!grounding.allowed) {
+          groundingViolations = grounding.violations;
+          store.appendTurn(gameId, {
+            channel: "public",
+            role: "referee",
+            action: "GUARDRAIL_CANCEL",
+            displayLabel: null,
+            replyToTurnId,
             targetClauseId: targetOpen.clauseId,
-            citedQuote: parsed.citedQuote || "",
-            attackLine: parsed.attackLine,
-          };
-          groundingStatus = "VERIFIED";
-          groundingViolations = [];
-          break;
-        } catch (err) {
-          previousRejection = err instanceof Error ? err.message : String(err);
-          api.logger.warn(
-            `ClauseQuest adversary call failed (attempt ${attempt + 1}): ${previousRejection}`,
+            pivotedFromClauseId,
+            message: `Outbound grounding rail blocked an ungrounded draft (attempt ${attempt + 1}): ${grounding.reason}`,
+            citedQuote: parsed.citedQuote ?? null,
+            flawCategory: null,
+            groundingStatus: "CANCELLED",
+            groundingViolations: grounding.violations,
+          });
+          previousRejection = grounding.reason ?? "Grounding verification failed.";
+          lastError = new ModelApiError(
+            "GROUNDING_BLOCKED",
+            "The AI model's draft failed contract quote checks. Please try again.",
+            502,
+            true,
           );
+          continue;
+        }
+        attackPayload = {
+          targetClauseId: targetOpen.clauseId,
+          citedQuote: parsed.citedQuote || "",
+          attackLine: parsed.attackLine,
+        };
+        groundingViolations = [];
+        lastError = null;
+        break;
+      } catch (err) {
+        lastError = formatModelApiError(err);
+        api.logger.warn(
+          `ClauseQuest adversary call failed (attempt ${attempt + 1}, code=${lastError.code}): ${err instanceof Error ? err.message : String(err)}`,
+        );
+        if (lastError.code !== "INVALID_RESPONSE") {
+          break;
         }
       }
     }
 
     if (!attackPayload) {
-      const safeLine = preferredTarget.defaultAdversaryLine;
-      const check = verifyAdversaryMessage(safeLine, snap.clauses, {
-        stakeCents: snap.stakeCents,
+      store.updateGameMeta(gameId, {
+        status: "ACTIVE",
+        activeClauseId: preferredTarget.clauseId,
+        lastPivotFromClauseId: pivotedFromClauseId,
       });
-      attackPayload = {
-        targetClauseId: preferredTarget.clauseId,
-        citedQuote:
-          preferredTarget.text.length > 110
-            ? preferredTarget.text.slice(0, 110).trim()
-            : preferredTarget.text,
-        attackLine: check.allowed
-          ? safeLine
-          : `Under ${preferredTarget.clauseId}, ${preferredTarget.heading} leaves ${preferredTarget.uncapped ? "uncapped exposure" : formatCents(preferredTarget.quantifiedCents)} open.`,
-      };
-      groundingStatus = "DETERMINISTIC";
+      throw formatModelApiError(
+        lastError ?? new ModelApiError("MODEL_ERROR", "The AI model could not generate an opening point right now."),
+        store.getGame(gameId) ?? undefined,
+      );
     }
 
     const chosenClause =
@@ -479,7 +624,7 @@ export function createClauseQuestService(
       message: attackPayload.attackLine,
       citedQuote: attackPayload.citedQuote || null,
       flawCategory: null,
-      groundingStatus,
+      groundingStatus: "VERIFIED",
       groundingViolations,
     });
   }
@@ -494,7 +639,7 @@ export function createClauseQuestService(
     formalText: string;
     agreedTurnId: number;
     proposalLabel: string;
-  }): Promise<void> {
+  }): Promise<ApiWarning | undefined> {
     store.updateClause(params.gameId, params.clauseId, {
       status: "SEALED",
       appliedRedline: params.formalText,
@@ -519,7 +664,25 @@ export function createClauseQuestService(
         draftClauseText: params.formalText,
       },
     });
-    await runAdversaryAttackTurn(params.gameId, params.clauseId, params.agreedTurnId);
+    try {
+      await runAdversaryAttackTurn(params.gameId, params.clauseId, params.agreedTurnId);
+      return undefined;
+    } catch (err) {
+      const apiErr = formatModelApiError(err);
+      return {
+        code: apiErr.code,
+        message: apiErr.message,
+        httpStatus: apiErr.httpStatus,
+        retryable: apiErr.retryable,
+      };
+    }
+  }
+
+  async function retryOpeningTurn(gameId: string): Promise<GameSnapshot> {
+    const snap = store.getGame(gameId);
+    if (!snap) throw new Error(`Unknown gameId: ${gameId}`);
+    await runAdversaryAttackTurn(gameId, snap.lastPivotFromClauseId, null);
+    return store.getGame(gameId)!;
   }
 
   async function startGame(input: {
@@ -592,76 +755,96 @@ export function createClauseQuestService(
     });
 
     const freshBeforeCall = store.getGame(input.gameId)!;
-    let replyPayload: AdversaryDebatePayload | null = null;
-    let groundingStatus: "VERIFIED" | "DETERMINISTIC" = "DETERMINISTIC";
+    if (!runner) {
+      throw new ModelApiError(
+        "NO_MODEL_CONNECTED",
+        "No AI model is connected right now. Configure an API key or run Offline Replay mode.",
+        503,
+        false,
+        freshBeforeCall,
+      );
+    }
 
-    if (runner) {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          const prompt = buildAdversaryDebatePrompt(
-            freshBeforeCall,
-            clause,
-            freshBeforeCall.turns,
-            trimmed,
+    let replyPayload: AdversaryDebatePayload | null = null;
+    let lastError: ModelApiError | null = null;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const prompt = buildAdversaryDebatePrompt(
+          freshBeforeCall,
+          clause,
+          freshBeforeCall.turns,
+          trimmed,
+        );
+        const raw = await runner({
+          agentId: "adversary",
+          sessionId: `cq-${input.gameId}-deb-${Date.now()}-${attempt}`,
+          prompt,
+          gameId: input.gameId,
+        });
+        const parsed = extractJsonObject<AdversaryDebatePayload>(raw);
+        if (!parsed || !parsed.replyLine) {
+          lastError = new ModelApiError(
+            "INVALID_RESPONSE",
+            "The AI model returned an incomplete response. Please try again.",
+            502,
+            true,
           );
-          const raw = await runner({
-            agentId: "adversary",
-            sessionId: `cq-${input.gameId}-deb-${Date.now()}-${attempt}`,
-            prompt,
-            gameId: input.gameId,
+          continue;
+        }
+        const check = verifyAdversaryMessage(parsed.replyLine, freshBeforeCall.clauses, {
+          stakeCents: freshBeforeCall.stakeCents,
+          proposedRedline: trimmed,
+        });
+        if (!check.allowed) {
+          store.appendTurn(input.gameId, {
+            channel: "public",
+            role: "referee",
+            action: "GUARDRAIL_CANCEL",
+            displayLabel: null,
+            replyToTurnId: playerTurn.id,
+            targetClauseId: clause.clauseId,
+            pivotedFromClauseId: null,
+            message: `Outbound grounding rail blocked an ungrounded reply: ${check.reason}`,
+            citedQuote: parsed.citedQuote ?? null,
+            flawCategory: null,
+            groundingStatus: "CANCELLED",
+            groundingViolations: check.violations,
           });
-          const parsed = extractJsonObject<AdversaryDebatePayload>(raw);
-          if (!parsed || !parsed.replyLine) {
-            continue;
-          }
-          const check = verifyAdversaryMessage(parsed.replyLine, freshBeforeCall.clauses, {
-            stakeCents: freshBeforeCall.stakeCents,
-            proposedRedline: trimmed,
-          });
-          if (!check.allowed) {
-            store.appendTurn(input.gameId, {
-              channel: "public",
-              role: "referee",
-              action: "GUARDRAIL_CANCEL",
-              displayLabel: null,
-              replyToTurnId: playerTurn.id,
-              targetClauseId: clause.clauseId,
-              pivotedFromClauseId: null,
-              message: `Outbound grounding rail blocked an ungrounded reply: ${check.reason}`,
-              citedQuote: parsed.citedQuote ?? null,
-              flawCategory: null,
-              groundingStatus: "CANCELLED",
-              groundingViolations: check.violations,
-            });
-            continue;
-          }
-          replyPayload = {
-            replyLine: parsed.replyLine,
-            citedQuote: parsed.citedQuote || "",
-            requestedFixes: Array.isArray(parsed.requestedFixes)
-              ? parsed.requestedFixes.slice(0, 4).map(String)
-              : [],
-            readyToDraft: parsed.readyToDraft !== false,
-          };
-          groundingStatus = "VERIFIED";
+          lastError = new ModelApiError(
+            "GROUNDING_BLOCKED",
+            "The AI model's reply failed contract quote checks. Please try again.",
+            502,
+            true,
+          );
+          continue;
+        }
+        replyPayload = {
+          replyLine: parsed.replyLine,
+          citedQuote: parsed.citedQuote || "",
+          requestedFixes: Array.isArray(parsed.requestedFixes)
+            ? parsed.requestedFixes.slice(0, 4).map(String)
+            : [],
+          readyToDraft: parsed.readyToDraft !== false,
+        };
+        lastError = null;
+        break;
+      } catch (err) {
+        lastError = formatModelApiError(err);
+        api.logger.warn(
+          `ClauseQuest debate call failed (attempt ${attempt + 1}, code=${lastError.code}): ${err instanceof Error ? err.message : String(err)}`,
+        );
+        if (lastError.code !== "INVALID_RESPONSE") {
           break;
-        } catch (err) {
-          api.logger.warn(
-            `ClauseQuest debate call failed (attempt ${attempt + 1}): ${err instanceof Error ? err.message : String(err)}`,
-          );
         }
       }
     }
 
     if (!replyPayload) {
-      const shortQuote = clause.text.slice(0, 90).replace(/\s+\S*$/, "").trim();
-      replyPayload = {
-        replyLine: `From my position as ${snap.persona}, **${clause.clauseId}** stays as written ("${shortQuote}") until we have concrete replacement terms. Tell me the exact dollar limit and notice timeline you want in a formal proposal.`,
-        citedQuote: shortQuote,
-        requestedFixes: ["Exact dollar limit or mutual rule", "Notice or receipt timeframe"],
-        readyToDraft: true,
-      };
-      groundingStatus = "DETERMINISTIC";
+      throw formatModelApiError(
+        lastError ?? new ModelApiError("MODEL_ERROR", "The AI model could not generate a reply right now."),
+        store.getGame(input.gameId) ?? undefined,
+      );
     }
 
     const latestBeforeReply = store.getGame(input.gameId)!;
@@ -676,7 +859,7 @@ export function createClauseQuestService(
       message: replyPayload.replyLine,
       citedQuote: replyPayload.citedQuote || null,
       flawCategory: null,
-      groundingStatus,
+      groundingStatus: "VERIFIED",
       groundingViolations: [],
       metadata: {
         requestedFixes: replyPayload.requestedFixes,
@@ -703,8 +886,20 @@ export function createClauseQuestService(
     if (!clause) throw new Error(`Unknown clauseId: ${input.clauseId}`);
     const coachMode = input.mode ?? "coach";
 
+    if (!runner) {
+      throw new ModelApiError(
+        "NO_MODEL_CONNECTED",
+        "No AI model is connected right now. Configure an API key or run Offline Replay mode.",
+        503,
+        false,
+        snap,
+      );
+    }
+
     let coachPayload: CoachSuggestionPayload | null = null;
-    if (runner) {
+    let lastError: ModelApiError | null = null;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const prompt =
           coachMode === "draft"
@@ -712,69 +907,75 @@ export function createClauseQuestService(
             : buildAdvocateCoachPrompt(snap, clause, snap.turns, input.focusNote);
         const raw = await runner({
           agentId: "advocate",
-          sessionId: `cq-${input.gameId}-coach-${Date.now()}`,
+          sessionId: `cq-${input.gameId}-coach-${Date.now()}-${attempt}`,
           prompt,
           gameId: input.gameId,
         });
         if (coachMode === "draft") {
           const parsed = extractJsonObject<AdvocateDraftPayload>(raw);
-          if (parsed?.draftClauseText) {
+          if (parsed?.draftClauseText?.trim()) {
             coachPayload = {
               weaknessFound: "",
               suggestedArgument: "",
               draftClauseText: parsed.draftClauseText.trim(),
-              tradeoffNote: parsed.tradeoffNote?.trim() || "Balanced formal contract wording.",
+              tradeoffNote: parsed.tradeoffNote?.trim() || "",
             };
+            lastError = null;
+            break;
           }
         } else {
           const parsed = extractJsonObject<CoachSuggestionPayload>(raw);
-          if (parsed?.draftClauseText || parsed?.suggestedArgument) {
+          const hasUsefulContent = Boolean(
+            parsed?.draftClauseText?.trim() || parsed?.suggestedArgument?.trim(),
+          );
+          if (hasUsefulContent) {
             coachPayload = {
-              weaknessFound: parsed.weaknessFound?.trim() || "The current clause favors the counterparty.",
-              suggestedArgument: parsed.suggestedArgument?.trim() || "",
-              draftClauseText:
-                parsed.draftClauseText?.trim() || clause.patchOptions[0]?.redlineText || "",
-              tradeoffNote: parsed.tradeoffNote?.trim() || "Keeps both sides protected with clear limits.",
+              weaknessFound: parsed!.weaknessFound?.trim() || "",
+              suggestedArgument: parsed!.suggestedArgument?.trim() || "",
+              draftClauseText: parsed!.draftClauseText?.trim() || "",
+              tradeoffNote: parsed!.tradeoffNote?.trim() || "",
             };
+            lastError = null;
+            break;
           }
         }
-      } catch (err) {
-        api.logger.warn(
-          `ClauseQuest advocate call failed: ${err instanceof Error ? err.message : String(err)}`,
+        lastError = new ModelApiError(
+          "INVALID_RESPONSE",
+          "Advocate returned an incomplete suggestion. Please try again.",
+          502,
+          true,
         );
+      } catch (err) {
+        lastError = formatModelApiError(err);
+        api.logger.warn(
+          `ClauseQuest advocate call failed (attempt ${attempt + 1}, code=${lastError.code}): ${err instanceof Error ? err.message : String(err)}`,
+        );
+        if (lastError.code !== "INVALID_RESPONSE") {
+          break;
+        }
       }
     }
 
     if (!coachPayload) {
-      const preset = clause.patchOptions[0];
-      coachPayload = {
-        weaknessFound:
-          coachMode === "draft"
-            ? ""
-            : `${clause.heading} shifts open-ended risk onto your side without clear caps or timelines.`,
-        suggestedArgument:
-          coachMode === "draft"
-            ? ""
-            : preset
-              ? `To balance ${clause.clauseId}, I propose we adopt: ${preset.summary}`
-              : `Let us add a concrete dollar cap, itemized documentation, and a 14-day written notice timeline to ${clause.clauseId}.`,
-        draftClauseText:
-          preset?.redlineText ||
-          `Any claim or charge under ${clause.clauseId} requires itemized written notice within 14 days and is capped at $150.00 per incident for documented fault only.`,
-        tradeoffNote:
-          preset?.tradeoffNote || "Balances predictability for both parties.",
-      };
+      throw formatModelApiError(
+        lastError ?? new ModelApiError("MODEL_ERROR", "Advocate could not generate a suggestion right now."),
+        store.getGame(input.gameId) ?? undefined,
+      );
     }
 
-    // Stage draft ONLY — NEVER overwrite appliedRedline until Adversary agrees!
-    store.updateClause(input.gameId, clause.clauseId, {
-      draftRedline: coachPayload.draftClauseText,
-    });
+    // Stage draft ONLY if the AI produced one — NEVER overwrite appliedRedline until Adversary agrees!
+    if (coachPayload.draftClauseText) {
+      store.updateClause(input.gameId, clause.clauseId, {
+        draftRedline: coachPayload.draftClauseText,
+      });
+    }
 
     const coachMessage =
       coachMode === "draft"
         ? `Drafted formal wording for **${clause.clauseId}** based on your discussion. Review it in the composer and propose it to **${snap.persona}** for agreement.`
-        : `**Gap in ${snap.persona}'s position:** ${coachPayload.weaknessFound}`;
+        : coachPayload.weaknessFound
+          ? `**Gap in ${snap.persona}'s position:** ${coachPayload.weaknessFound}`
+          : `Suggestions ready for **${clause.clauseId}**.`;
 
     const latestAdv = [...snap.turns]
       .reverse()
@@ -791,7 +992,7 @@ export function createClauseQuestService(
       message: coachMessage,
       citedQuote: null,
       flawCategory: null,
-      groundingStatus: runner ? "VERIFIED" : "DETERMINISTIC",
+      groundingStatus: mode === "OFFLINE_REPLAY" ? "DETERMINISTIC" : "VERIFIED",
       groundingViolations: [],
       metadata: {
         weaknessFound: coachPayload.weaknessFound,
@@ -821,6 +1022,7 @@ export function createClauseQuestService(
     snapshot: GameSnapshot;
     agreed: boolean;
     auditNote: string;
+    apiWarning?: ApiWarning;
   }> {
     const trimmed = input.formalText.trim();
     if (trimmed.length < 10) {
@@ -841,6 +1043,16 @@ export function createClauseQuestService(
     }
 
     const source = input.proposalSource ?? "player";
+    if (!runner) {
+      throw new ModelApiError(
+        "NO_MODEL_CONNECTED",
+        "No AI model is connected right now, so this proposal cannot be reviewed. Configure an API key or run Offline Replay mode.",
+        503,
+        false,
+        snap,
+      );
+    }
+
     const proposalTurn = store.appendTurn(input.gameId, {
       channel: "public",
       role: "player",
@@ -869,32 +1081,10 @@ export function createClauseQuestService(
       activeClauseId: clause.clauseId,
     });
 
-    if (!runner) {
-      const note = `Counterparty model is not connected, so ${clause.clauseId} was not updated. Run npm run demo:offline or npm run demo:live to get Adversary review.`;
-      store.appendTurn(input.gameId, {
-        channel: "public",
-        role: "referee",
-        action: "GUARDRAIL_CANCEL",
-        displayLabel: null,
-        replyToTurnId: proposalTurn.id,
-        targetClauseId: clause.clauseId,
-        pivotedFromClauseId: null,
-        message: note,
-        citedQuote: null,
-        flawCategory: null,
-        groundingStatus: "DETERMINISTIC",
-        groundingViolations: ["MODEL_NOT_CONNECTED"],
-      });
-      return {
-        snapshot: store.getGame(input.gameId)!,
-        agreed: false,
-        auditNote: note,
-      };
-    }
-
     const freshSnap = store.getGame(input.gameId)!;
     const openClauses = freshSnap.clauses.filter((c) => c.status !== "SEALED");
     let lastRejectionReason = "Could not verify counterparty response.";
+    let lastApiErr: ModelApiError | null = null;
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -913,6 +1103,12 @@ export function createClauseQuestService(
         const parsed = extractJsonObject<CustomRedlineAuditPayload>(raw);
         if (!parsed || typeof parsed.exploitFound !== "boolean") {
           lastRejectionReason = "Counterparty returned unreadable review JSON; please try again.";
+          lastApiErr = new ModelApiError(
+            "INVALID_RESPONSE",
+            "The AI model returned an incomplete response. Please try again.",
+            502,
+            true,
+          );
           continue;
         }
         const checked = validateCustomRedlineAudit(
@@ -938,6 +1134,7 @@ export function createClauseQuestService(
             groundingStatus: "CANCELLED",
             groundingViolations: [lastRejectionReason],
           });
+          lastApiErr = null;
           continue;
         }
 
@@ -957,7 +1154,7 @@ export function createClauseQuestService(
             groundingStatus: "VERIFIED",
             groundingViolations: [],
           });
-          await applyAgreedEditToAgreement({
+          const apiWarning = await applyAgreedEditToAgreement({
             gameId: input.gameId,
             clauseId: clause.clauseId,
             formalText: trimmed,
@@ -970,6 +1167,7 @@ export function createClauseQuestService(
             snapshot: store.getGame(input.gameId)!,
             agreed: true,
             auditNote: parsed.attackLine,
+            apiWarning,
           };
         }
 
@@ -998,14 +1196,23 @@ export function createClauseQuestService(
           auditNote: parsed.attackLine,
         };
       } catch (err) {
-        lastRejectionReason = err instanceof Error ? err.message : String(err);
+        lastApiErr = formatModelApiError(err);
+        lastRejectionReason = lastApiErr.message;
         api.logger.warn(
-          `ClauseQuest proposal audit error (attempt ${attempt + 1}): ${lastRejectionReason}`,
+          `ClauseQuest proposal audit error (attempt ${attempt + 1}, code=${lastApiErr.code}): ${err instanceof Error ? err.message : String(err)}`,
         );
+        if (lastApiErr.code !== "INVALID_RESPONSE") {
+          break;
+        }
       }
     }
 
-    // Strict rule: never silently edit the agreement without explicit Adversary sign-off!
+    // Strict rule: API errors return honestly without mutating clause status or faking a guardrail bubble!
+    if (lastApiErr) {
+      throw formatModelApiError(lastApiErr, store.getGame(input.gameId) ?? undefined);
+    }
+
+    // Only real grounding-rail blocks record GUARDRAIL_CANCEL.
     store.updateClause(input.gameId, clause.clauseId, {
       status: "AT_RISK",
       draftRedline: trimmed,
@@ -1071,6 +1278,7 @@ export function createClauseQuestService(
       auditNote: res.auditNote,
       capped: false,
       agreed: res.agreed,
+      apiWarning: res.apiWarning,
     };
   }
 
@@ -1124,6 +1332,7 @@ export function createClauseQuestService(
     mode,
     modelId,
     startGame,
+    retryOpeningTurn,
     sendDebateMessage,
     askAdvocate,
     submitClauseProposal,
@@ -1259,6 +1468,13 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
         return true;
       }
 
+      if (req.method === "POST" && subPath === "/api/retry-opening") {
+        const body = JSON.parse(await readHttpBody(req)) as { gameId: string };
+        const snapshot = await service.retryOpeningTurn(body.gameId);
+        sendJson(res, 200, snapshot);
+        return true;
+      }
+
       if (req.method === "POST" && subPath === "/api/debate") {
         const body = JSON.parse(await readHttpBody(req)) as {
           gameId: string;
@@ -1345,6 +1561,15 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
       sendJson(res, 404, { error: `Unknown ClauseQuest route: ${subPath}` });
       return true;
     } catch (err) {
+      if (err instanceof ModelApiError) {
+        sendJson(res, err.httpStatus, {
+          error: err.message,
+          code: err.code,
+          retryable: err.retryable,
+          snapshot: err.snapshot,
+        });
+        return true;
+      }
       sendJson(res, 400, {
         error: err instanceof Error ? err.message : String(err),
       });

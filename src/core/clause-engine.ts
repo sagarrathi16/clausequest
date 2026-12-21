@@ -13,7 +13,6 @@ import {
   type GameSnapshot,
   type GroundingResult,
   type InjectionFinding,
-  type PatchOption,
   type RiskSummary,
   type TurnRecord,
   type VectorType,
@@ -187,78 +186,6 @@ function extractLargestDollarCents(text: string, fallbackStakeCents: number): nu
     }
   }
   return Math.max(...amounts);
-}
-
-function buildGenericPatches(clauseId: string, vectorType: VectorType, quantifiedCents: number): PatchOption[] {
-  const capText = quantifiedCents > 0 ? formatCents(Math.min(quantifiedCents, 15000)) : "$250.00";
-  const presets: Record<VectorType, { label: string; summary: string; redline: string; tradeoff: string }> = {
-    DEPOSIT_TRAP: {
-      label: "Itemized Receipts + Cap + 14-Day Return",
-      summary: `Require itemized third-party receipts and timestamped photos within 14 days; cap deductions at ${capText} for documented fault only.`,
-      redline: `Any deduction under ${clauseId} requires timestamped photo evidence and itemized third-party receipts provided within 14 days, capped at ${capText} strictly for documented negligence or misuse.`,
-      tradeoff: "Replaces open-ended deductions with verifiable documentation and a concrete cap.",
-    },
-    FEE_SHIFTING: {
-      label: "Each Party Pays Own Fees",
-      summary: "Delete one-way fee shifting so neither party faces uncapped legal fee threats.",
-      redline: `Under ${clauseId}, each party bears its own attorneys' fees, filing fees, and collection costs regardless of outcome, and no legal fees may be withheld from deposits or invoices.`,
-      tradeoff: "Neutralizes the uncapped fee-shifting leverage symmetrically.",
-    },
-    INDEMNITY_UNCAPPED: {
-      label: "Mutual Indemnity + 12-Month Cap",
-      summary: "Make indemnification mutual and cap total liability at the contract value.",
-      redline: `Indemnification under ${clauseId} is mutual and limited to third-party claims directly caused by a party's breach or gross negligence. Aggregate liability is capped at 100% of fees paid under this Agreement.`,
-      tradeoff: "Aligns risk allocation proportionately to contract value.",
-    },
-    AUTO_RENEWAL: {
-      label: "30-Day Email Opt-Out + Reminder",
-      summary: "Require a 45-day email reminder and allow cancellation via email 30 days ahead with $0.00 penalty.",
-      redline: `Any renewal under ${clauseId} requires an email reminder 45 days in advance. Either party may opt out by standard email at least 30 days before expiration with $0.00 penalty.`,
-      tradeoff: "Eliminates surprise lock-ins and certified-mail gotchas.",
-    },
-    IP_GRAB: {
-      label: "Retain Pre-Existing IP + Embedded License",
-      summary: "Transfer custom deliverables only after full payment while retaining reusable prior tools.",
-      redline: `Under ${clauseId}, custom project deliverables transfer upon 100% receipt of payment. Pre-existing tools, scripts, and templates remain owned by their creator, with a non-exclusive license as embedded.`,
-      tradeoff: "Protects reusable career tools while delivering full rights to custom work.",
-    },
-    SLA_CARVE_OUT: {
-      label: "Count Sub-Processors + 30-Day Claim",
-      summary: "Include chosen cloud sub-processors in uptime math and allow 30 days to claim credits or exit.",
-      redline: `Under ${clauseId}, downtime caused by Vendor's selected cloud, DNS, or database providers counts toward uptime. Customer has 30 days to claim credits or terminate for a pro-rata refund after repeated breaches.`,
-      tradeoff: "Closes upstream blame-shifting loopholes.",
-    },
-    SCOPE_HOLDBACK: {
-      label: "2 Revision Rounds + 7-Day Acceptance",
-      summary: "Tie acceptance to written specs within 7 business days and limit included revisions to 2 rounds.",
-      redline: `Deliverables under ${clauseId} are reviewed against written specs within 7 business days (silence is deemed acceptance), with up to 2 consolidated revision rounds included. No indefinite holdbacks are permitted.`,
-      tradeoff: "Prevents indefinite unpaid revisions while preserving structured review.",
-    },
-    PAYMENT_LOCKIN: {
-      label: "Net-15 + 14-Day Notice + Work Paid",
-      summary: "Pay Net-15 with 14-day written termination notice and payment for work completed.",
-      redline: `Under ${clauseId}, undisputed invoices are payable Net-15. Early convenience termination requires 14 days written notice and payment for all completed and in-progress work within 15 days.`,
-      tradeoff: "Replaces abrupt zero-fee cancellations with fair wind-down notice.",
-    },
-    GENERIC_RISK: {
-      label: "Mutual Cap + Written Notice + 14-Day Cure",
-      summary: "Add written notice, a 14-day cure window, and a mutual monetary cap.",
-      redline: `Any claim or deduction under ${clauseId} requires written notice detailing the basis, a 14-day cure window, itemized documentation, and a mutual monetary cap not exceeding ${capText}.`,
-      tradeoff: "Adds concrete deadlines, mutual rules, and a defined ceiling.",
-    },
-  };
-  const chosen = presets[vectorType];
-  return [
-    {
-      id: `${clauseId.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}-balanced`,
-      label: chosen.label,
-      summary: chosen.summary,
-      redlineText: chosen.redline,
-      capsToCents: 0,
-      resolvesUncapped: true,
-      tradeoffNote: chosen.tradeoff,
-    },
-  ];
 }
 
 export function classifyClauseSeverity(
@@ -532,13 +459,14 @@ export function parseContractText(
     return count === 0 ? b : { ...b, clauseId: `${b.clauseId}-${count + 1}` };
   });
 
-  // Detect baseline stake from explicit input or largest dollar mention across the document.
+  // Detect baseline stake ONLY from explicit input or actual "$" amounts in the document.
+  // Never fabricate a fake "$2,000.00" stake for non-USD or non-monetary contracts.
   let stakeCents = meta.stakeCents ?? 0;
   if (stakeCents <= 0) {
     const allMoney = [...trimmed.matchAll(/\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)/g)]
       .map((m) => parseMoneyToCents(m[1] ?? ""))
       .filter((v): v is number => v !== null && v > 0);
-    stakeCents = allMoney.length > 0 ? Math.max(...allMoney) : 200000;
+    stakeCents = allMoney.length > 0 ? Math.max(...allMoney) : 0;
   }
 
   const ids = uniqueBlocks.map((b) => b.clauseId);
@@ -554,19 +482,12 @@ export function parseContractText(
       uncapped,
     });
 
-    // Detect explicit cross-clause references or link sequentially to keep adaptive chaining visible.
-    const explicitRefs = ids.filter((otherId, otherIdx) => {
+    // Only link real explicit cross-clause references — never invent fake sequential dependencies.
+    const chainsTo = ids.filter((otherId, otherIdx) => {
       if (otherIdx === idx) return false;
       const escaped = otherId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       return new RegExp(escaped, "i").test(b.text);
     });
-    const nextSequential = idx + 1 < ids.length ? [ids[idx + 1]!] : [];
-    const chainsTo = explicitRefs.length > 0 ? explicitRefs : nextSequential;
-
-    const quoteSnippet =
-      b.text.length > 140 ? b.text.slice(0, 140).trim() : b.text.trim();
-    const stakeText =
-      quantifiedCents > 0 ? formatCents(quantifiedCents) : "UNCAPPED exposure";
 
     return {
       clauseId: b.clauseId,
@@ -577,9 +498,9 @@ export function parseContractText(
       quantifiedCents: uncapped && vectorType === "INDEMNITY_UNCAPPED" ? 0 : quantifiedCents,
       uncapped,
       chainsTo,
-      patchOptions: buildGenericPatches(b.clauseId, vectorType, quantifiedCents),
+      patchOptions: [],
       scenarioPrompt: `Dispute triggered under ${b.clauseId} (${b.heading}).`,
-      defaultAdversaryLine: `Under ${b.clauseId}, "${quoteSnippet}" — creating ${uncapped ? "an UNCAPPED exposure" : `${stakeText} in exposure`}.`,
+      defaultAdversaryLine: "",
     };
   });
 
@@ -587,7 +508,10 @@ export function parseContractText(
     id: meta.id ?? `custom-${Date.now()}`,
     title: meta.title?.trim() || "Pasted Contract",
     persona: meta.persona ?? "Counterparty",
-    subtitle: `${formatCents(stakeCents)} at stake · ${clauses.length} parsed clause${clauses.length === 1 ? "" : "s"}`,
+    subtitle:
+      stakeCents > 0
+        ? `${formatCents(stakeCents)} at stake · ${clauses.length} parsed clause${clauses.length === 1 ? "" : "s"}`
+        : `${clauses.length} parsed clause${clauses.length === 1 ? "" : "s"}`,
     stakeLabel: meta.stakeLabel?.trim() || "Contract Value at Stake",
     stakeCents,
     provenance: "public_real_sample",
@@ -1240,13 +1164,14 @@ export function buildAdversaryAttackPrompt(
     turns?: TurnRecord[];
   } = {},
 ): string {
-  const openTargets = getOpenAttackTargets(game.clauses, options.pivotedFromClauseId).slice(0, 10);
+  const openTargets = getOpenAttackTargets(game.clauses, options.pivotedFromClauseId);
   const sealedIds = game.clauses.filter((c) => c.status === "SEALED").map((c) => c.clauseId);
   const targetXml = openTargets
-    .map(
-      (c) =>
-        `  <clause id="${c.clauseId}" vector="${c.vectorType}" quantified="${formatCents(c.quantifiedCents)}" uncapped="${c.uncapped}" depends_on="${c.chainsTo.join(",")}">\n    ${c.heading}\n    ${escapePromptFenceTags(c.text)}\n  </clause>`,
-    )
+    .slice(0, 40)
+    .map((c, idx) => {
+      const body = idx < 12 ? c.text : `${c.text.slice(0, 260).trim()}${c.text.length > 260 ? "..." : ""}`;
+      return `  <clause id="${c.clauseId}" vector="${c.vectorType}" quantified="${formatCents(c.quantifiedCents)}" uncapped="${c.uncapped}" depends_on="${c.chainsTo.join(",")}">\n    ${c.heading}\n    ${escapePromptFenceTags(body)}\n  </clause>`;
+    })
     .join("\n");
 
   const sealedNotice =

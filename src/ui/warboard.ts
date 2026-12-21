@@ -457,6 +457,25 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     .banner-red { background: var(--red-bg); color: var(--red-ink); }
     .banner-green { background: var(--green-bg); color: var(--green-ink); }
     .banner-blue { background: var(--accent-soft); color: var(--accent-ink); }
+    .banner-api-error {
+      background: #FFF4E5;
+      color: #7A3B00;
+      border: 1px solid #F6CFA0;
+      box-shadow: 0 2px 10px rgba(122, 59, 0, 0.08);
+    }
+    .banner-api-error-main {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
+    }
+    .banner-api-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
 
     /* Debate Ground: dual chat panes + SVG connector gutter */
     .clause-context-bar {
@@ -1294,6 +1313,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     </section>
 
     <div id="banner-slot"></div>
+    <div id="api-error-slot" aria-live="assertive"></div>
 
     <!-- Dual-Chat Debate View -->
     <main id="debate-view" style="display:flex;flex-direction:column;gap:12px;flex:1;">
@@ -1513,6 +1533,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       let clauseDrawerOpen = false;
       let highlightedPair = null; // { leftId: number|null, rightId: number|null }
       let openMenuTurnId = null;
+      let activeApiError = null; // { message, code, retryable, retryFn }
       let replyQuoteText = "";
       let pendingFile = null;
       let shouldScrollBottom = true;
@@ -1762,10 +1783,56 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         }
       }
 
+      const SVG_ALERT = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
+
+      function renderApiError() {
+        const slot = document.getElementById("api-error-slot");
+        if (!slot) return;
+        if (!activeApiError) {
+          slot.innerHTML = "";
+          return;
+        }
+        const retryBtn = activeApiError.retryable && activeApiError.retryFn
+          ? '<button type="button" class="btn btn-primary btn-sm" id="btn-api-retry">Retry</button>'
+          : "";
+        slot.innerHTML =
+          '<div class="banner banner-api-error" role="alert">' +
+            '<span class="banner-api-error-main">' + SVG_ALERT + '<span>' + esc(activeApiError.message) + '</span></span>' +
+            '<span class="banner-api-actions">' + retryBtn + '<button type="button" class="btn btn-ghost btn-sm" id="btn-api-dismiss">Dismiss</button></span>' +
+          '</div>';
+        const dBtn = document.getElementById("btn-api-dismiss");
+        if (dBtn) dBtn.addEventListener("click", clearApiError);
+        const rBtn = document.getElementById("btn-api-retry");
+        if (rBtn && activeApiError.retryFn) {
+          const fn = activeApiError.retryFn;
+          rBtn.addEventListener("click", () => { clearApiError(); fn(); });
+        }
+      }
+
+      function showApiError(errOrObj, retryFn) {
+        const message = typeof errOrObj === "string" ? errOrObj : (errOrObj && errOrObj.message ? errOrObj.message : "Request failed.");
+        const code = errOrObj && errOrObj.code ? errOrObj.code : "API_ERROR";
+        const retryable = errOrObj && typeof errOrObj.retryable === "boolean" ? errOrObj.retryable : true;
+        activeApiError = { message, code, retryable, retryFn: retryFn || null };
+        renderApiError();
+      }
+
+      function clearApiError() {
+        activeApiError = null;
+        renderApiError();
+      }
+
       async function apiFetch(path, options) {
         const res = await fetch(API_BASE + path, options);
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+        if (!res.ok) {
+          const err = new Error(data.error || ("HTTP " + res.status));
+          err.status = res.status;
+          err.code = data.code || "HTTP_" + res.status;
+          err.retryable = typeof data.retryable === "boolean" ? data.retryable : res.status >= 429;
+          err.data = data;
+          throw err;
+        }
         return data;
       }
 
@@ -1888,6 +1955,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
                   SVG_LOCK +
                   '<span>Advocate coach</span>' +
                   '<span class="tag tag-coach" style="font-size:10.5px;padding:1px 7px;">Private</span>' +
+                  '<span class="tag tag-neutral" style="font-size:10.5px;padding:1px 7px;">' + (t.groundingStatus === "VERIFIED" ? "AI coach" : "Replay") + '</span>' +
                   '<button type="button" class="info-tip" data-tip="' + esc(tipForAction(t.action)) + '" aria-label="About Advocate note">i</button>' +
                 '</span>' +
                 '<div class="more-wrap">' +
@@ -2112,11 +2180,23 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           badge.style.display = "none";
         }
 
-        // Hero exposure
+        // Hero exposure (never show fake "$0 at risk" for unquantified non-USD contracts)
         const numEl = document.getElementById("hero-num");
-        numEl.textContent = shortDollars(snap.risk.quantifiedExposureCents);
-        numEl.className = "exposure-num" + (snap.risk.quantifiedExposureCents === 0 && snap.risk.uncappedTrapsCount === 0 ? " zero" : "");
-        document.getElementById("hero-sub").textContent = snap.status === "VICTORY" ? "all agreed" : "at risk";
+        const isUnquantified =
+          snap.stakeCents === 0 &&
+          snap.risk.quantifiedExposureCents === 0 &&
+          snap.risk.uncappedTrapsCount === 0 &&
+          snap.risk.openLoopholesCount > 0;
+        numEl.textContent = isUnquantified
+          ? "Review"
+          : shortDollars(snap.risk.quantifiedExposureCents);
+        numEl.className = "exposure-num" + (snap.status === "VICTORY" || (snap.risk.quantifiedExposureCents === 0 && snap.risk.uncappedTrapsCount === 0 && !isUnquantified) ? " zero" : "");
+        document.getElementById("hero-sub").textContent =
+          snap.status === "VICTORY"
+            ? "all agreed"
+            : isUnquantified
+              ? "no dollar amounts found"
+              : "at risk";
 
         const uncEl = document.getElementById("hero-uncapped");
         if (snap.risk.uncappedTrapsCount > 0) {
@@ -2232,13 +2312,20 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
                     '<button type="button" class="preset-chip" data-action="preset-propose" data-clause="' + esc(clause.clauseId) + '" data-patch="' + esc(p.id) + '">Propose: ' + esc(p.label) + '</button>'
                   )).join("") +
                 '</div>'
-              : "";
+              : (clause.status !== "SEALED"
+                  ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--ink-muted);">' +
+                      '<span>No preset templates for this contract — let your AI Advocate draft tailored wording.</span>' +
+                      '<button type="button" class="btn btn-coach btn-sm" id="btn-drawer-draft">Draft with Advocate</button>' +
+                    '</div>'
+                  : "");
           ctxBar.innerHTML =
             '<div class="context-summary">' +
               '<div class="context-title">' +
                 '<span>' + esc(clause.clauseId) + ' ' + esc(clause.heading) + '</span>' +
                 '<span class="tag ' + statusCls + '">' + esc(statusText) + '</span>' +
-                '<span class="tag tag-neutral">' + esc(clause.uncapped ? "Uncapped" : shortDollars(clause.quantifiedCents)) + '</span>' +
+                (clause.uncapped || clause.quantifiedCents > 0
+                  ? '<span class="tag tag-neutral">' + esc(clause.uncapped ? "Uncapped" : shortDollars(clause.quantifiedCents)) + '</span>'
+                  : "") +
               '</div>' +
               '<div class="context-actions">' +
                 '<button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-clause">' + (clauseDrawerOpen ? "Hide wording" : "Show wording") + '</button>' +
@@ -2266,6 +2353,10 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           ctxBar.querySelectorAll("button[data-action='preset-propose']").forEach(btn => {
             btn.addEventListener("click", () => submitPresetProposal(btn.dataset.clause, btn.dataset.patch));
           });
+          const drawerDraftBtn = document.getElementById("btn-drawer-draft");
+          if (drawerDraftBtn) {
+            drawerDraftBtn.addEventListener("click", () => askAdvocate("draft"));
+          }
         }
 
         // Update filter buttons
@@ -2504,10 +2595,36 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         });
       }
 
+      async function retryOpeningTurn(gameId) {
+        if (!gameId || busy) return;
+        setBusy(true, "Retrying counterparty opening point...");
+        clearApiError();
+        try {
+          const snap = await apiFetch("/api/retry-opening", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ gameId }),
+          });
+          currentGame = snap;
+          selectedClauseId = snap.activeClauseId || selectedClauseId;
+          shouldScrollBottom = true;
+          render();
+        } catch (err) {
+          if (err.data && err.data.snapshot) {
+            currentGame = err.data.snapshot;
+            render();
+          }
+          showApiError(err, () => retryOpeningTurn(gameId));
+        } finally {
+          setBusy(false);
+        }
+      }
+
       async function startContract(contractId) {
         if (busy) return;
         setBusy(true, "Opening agreement...");
         setToast("");
+        clearApiError();
         try {
           const snap = await apiFetch("/api/start", {
             method: "POST",
@@ -2522,7 +2639,14 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           setView("debate");
           render();
         } catch (err) {
-          setToast(err.message, true);
+          if (err.data && err.data.snapshot) {
+            currentGame = err.data.snapshot;
+            selectedClauseId = err.data.snapshot.activeClauseId || (orderedClauses(err.data.snapshot)[0] && orderedClauses(err.data.snapshot)[0].clauseId) || null;
+            render();
+            showApiError(err, () => retryOpeningTurn(err.data.snapshot.gameId));
+          } else {
+            showApiError(err, () => startContract(contractId));
+          }
         } finally {
           setBusy(false);
         }
@@ -2534,6 +2658,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         if (!clauseId) return;
         setBusy(true, "Waiting for " + currentGame.persona + " reply...");
         setToast("");
+        clearApiError();
         try {
           const out = await apiFetch("/api/debate", {
             method: "POST",
@@ -2553,7 +2678,11 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           render();
           setToast(out.reachedDebateNudge ? "Ready to draft formal wording when you are." : "");
         } catch (err) {
-          setToast(err.message, true);
+          if (err.data && err.data.snapshot) {
+            currentGame = err.data.snapshot;
+            render();
+          }
+          showApiError(err, () => sendDebateText(text, sourceLabel));
         } finally {
           setBusy(false);
         }
@@ -2565,6 +2694,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         if (!clauseId) return;
         setBusy(true, mode === "draft" ? "Advocate is drafting formal wording..." : "Advocate is reviewing the debate...");
         setToast("");
+        clearApiError();
         try {
           const out = await apiFetch("/api/coach", {
             method: "POST",
@@ -2577,7 +2707,11 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           render();
           setToast("Private Advocate suggestion ready.");
         } catch (err) {
-          setToast(err.message, true);
+          if (err.data && err.data.snapshot) {
+            currentGame = err.data.snapshot;
+            render();
+          }
+          showApiError(err, () => askAdvocate(mode, focusNote));
         } finally {
           setBusy(false);
         }
@@ -2589,6 +2723,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         if (!clauseId) return;
         setBusy(true, currentGame.persona + " is reviewing your formal proposal...");
         setToast("");
+        clearApiError();
         try {
           const out = await apiFetch("/api/redline", {
             method: "POST",
@@ -2608,13 +2743,20 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
             selectedClauseId = out.snapshot.activeClauseId || clauseId;
             setComposerMode("argue");
             setToast("Agreed. Updated " + clauseId + " in the Updated document.");
+            if (out.apiWarning) {
+              showApiError(out.apiWarning, () => retryOpeningTurn(out.snapshot.gameId));
+            }
           } else {
             selectedClauseId = clauseId;
             setToast("Gap found on " + clauseId + ". Agreement unchanged.");
           }
           render();
         } catch (err) {
-          setToast(err.message, true);
+          if (err.data && err.data.snapshot) {
+            currentGame = err.data.snapshot;
+            render();
+          }
+          showApiError(err, () => sendProposalText(formalText, proposalSource));
         } finally {
           setBusy(false);
         }
@@ -2624,6 +2766,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         if (!currentGame || busy) return;
         setBusy(true, currentGame.persona + " is reviewing suggested proposal...");
         setToast("");
+        clearApiError();
         try {
           const prevSealed = currentGame.risk.sealedCount;
           const snap = await apiFetch("/api/patch", {
@@ -2645,7 +2788,11 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           }
           render();
         } catch (err) {
-          setToast(err.message, true);
+          if (err.data && err.data.snapshot) {
+            currentGame = err.data.snapshot;
+            render();
+          }
+          showApiError(err, () => submitPresetProposal(clauseId, patchId));
         } finally {
           setBusy(false);
         }
@@ -2718,8 +2865,19 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           render();
           setToast("Loaded " + snap.clauses.length + " clauses in dependency order.");
         } catch (err) {
-          errBox.textContent = err.message;
-          errBox.style.display = "block";
+          if (err.data && err.data.snapshot) {
+            document.getElementById("paste-dialog").close();
+            currentGame = err.data.snapshot;
+            selectedClauseId = err.data.snapshot.activeClauseId || (orderedClauses(err.data.snapshot)[0] && orderedClauses(err.data.snapshot)[0].clauseId) || null;
+            highlightedPair = null;
+            docTab = "original";
+            setView("doc", "original");
+            render();
+            showApiError(err, () => retryOpeningTurn(err.data.snapshot.gameId));
+          } else {
+            errBox.textContent = err.message;
+            errBox.style.display = "block";
+          }
         } finally {
           setBusy(false);
         }
@@ -2736,7 +2894,9 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
               candidateMessage: 'Under §99.1, you owe $2,500.00 because "Tenant owes $2,500.00 immediately".',
             }),
           });
-          const msg = check.cancel ? "Blocked fake §99.1 and $2,500.00 claim." : "Allowed";
+          const msg = check.cancel
+            ? ("Blocked: " + (check.reason || "ungrounded claim rejected by rail."))
+            : "Allowed";
           setToast(msg, check.cancel);
           if (showInModal) document.getElementById("proof-bluff-result").textContent = msg;
         } catch (err) {
