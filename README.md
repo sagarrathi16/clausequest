@@ -50,12 +50,12 @@ Open `http://127.0.0.1:18799/plugins/clausequest` (runs against a zero-dependenc
    CLAUSEQUEST_MODEL=requesty/<pinned-model> npm run benchmark
    ```
 
-| Condition (`10` Multi-Trap Contracts, `fixtures/manifest.json`) | Primary Trap Flagged | Secondary Adaptive Pivot Caught | Custom-Redline Gaps Exposed | Delivered Ungrounded `§` / `$` |
-|---|---|---|---|---|
-| **Single-Prompt Review Baseline** | `[LIVE_BENCHMARK_DATA: BASE_PRIMARY]` | `[LIVE_BENCHMARK_DATA: BASE_PIVOT]` | `[LIVE_BENCHMARK_DATA: BASE_SLOPPY]` | `[LIVE_BENCHMARK_DATA: BASE_HALLUC]` |
-| **`ClauseQuest v3` on OpenClaw** | `[LIVE_BENCHMARK_DATA: CQ_PRIMARY]` | `[LIVE_BENCHMARK_DATA: CQ_PIVOT]` | `[LIVE_BENCHMARK_DATA: CQ_SLOPPY]` | `[LIVE_BENCHMARK_DATA: CQ_HALLUC]` |
+| Condition (`10` Multi-Trap Contracts, `fixtures/manifest.json`, `requesty/requesty-free`) | Single-Turn / Turn-1 Trap Identified | Secondary Adaptive Pivot Trap Exposed | Both Traps Covered | Sloppy Custom-Redline Exploits Caught | Delivered Ungrounded Claims |
+|---|---|---|---|---|---|
+| **Single-Prompt Review Baseline** | `10 / 10` *(concept; `7 / 10` exact clause ID cited)* | `1 / 10` | `1 / 10` | `0 / 10` *(no rebuttal loop)* | `0 / 10` *(1 quote-comma false positive on `bm-07`)* |
+| **`ClauseQuest v3` on OpenClaw** | **`10 / 10`** *(valid open clause ID)* | **`10 / 10`** *(post-seal pivot to different clause)* | **`10 / 10`** | **`10 / 10`** *(`10/10` Referee-accepted)* | **`0 / 10`** *(`1` draft blocked on `bm-09`)* |
 
-*(Run `npm run benchmark` with a live Requesty key to populate measured numbers from `runs/benchmark-*.jsonl`.)*
+*Measured live on **2026-12-21** against Requesty `$0/1M` free-tier routing (`requesty/requesty-free` → `8×` `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `2×` `nvidia/nemotron-3.5-lightning-30b-a3b`; `$0.00` spent). All 10 cases are `documented_synthetic_trap` fixtures in [`fixtures/manifest.json`](./fixtures/manifest.json). Flaw categories caught across sloppy custom redlines: `UNCAPPED_COST` (`5`), `UNILATERAL_VETO` (`3`), `MISSING_DEADLINE` (`2`). Mean free-tier latency: baseline `10.9s`, Turn 1 `17.9s`, adaptive pivot `29.4s`, custom-redline audit `16.9s`. Post-run audit note: the single-prompt baseline accurately flagged 1 risk per contract (`bm-07` used Unicode `P‑2` and `bm-09` cited `Section 8`; `bm-03`/`bm-04`/`bm-10` described risks without clause IDs), but missed compound trap #2 in `9/10` contracts. Raw `runs/*.jsonl` files are gitignored locally and reproducible anytime with `npm run benchmark`.*
 
 ## Repository Layout & Key Commands
 

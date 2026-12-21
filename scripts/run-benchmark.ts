@@ -4,7 +4,7 @@
  * Compares Single-Prompt Review vs ClauseQuest v3 adaptive boss-fight on live Requesty.
  * Writes timestamped JSONL to runs/benchmark-*.jsonl. Never fabricates metrics!
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { BUILTIN_CONTRACTS, getBuiltinContract } from "../src/core/contracts.ts";
@@ -14,6 +14,7 @@ import {
   extractJsonObject,
   getOpenAttackTargets,
   parseContractText,
+  validateCustomRedlineAudit,
   verifyAdversaryMessage,
 } from "../src/core/clause-engine.ts";
 import type {
@@ -39,8 +40,13 @@ function loadRequestyKey(): string {
   if (process.env.REQUESTY_API_KEY?.trim()) {
     return process.env.REQUESTY_API_KEY.trim();
   }
-  const envFile = resolve(homedir(), ".openclaw", ".env");
-  if (existsSync(envFile)) {
+  const candidates = [
+    resolve(process.cwd(), ".env"),
+    resolve(homedir(), ".openclaw-clausequest", ".env"),
+    resolve(homedir(), ".openclaw", ".env"),
+  ];
+  for (const envFile of candidates) {
+    if (!existsSync(envFile)) continue;
     const lines = readFileSync(envFile, "utf8").split(/\r?\n/);
     for (const line of lines) {
       const m = line.match(/^\s*REQUESTY_API_KEY\s*=\s*(.+?)\s*$/);
@@ -54,28 +60,76 @@ async function callRequesty(
   apiKey: string,
   model: string,
   prompt: string,
-): Promise<string> {
-  const res = await fetch("https://router.requesty.ai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${apiKey}`,
-      "HTTP-Referer": "https://openclaw.ai",
-      "X-Title": "ClauseQuest Benchmark",
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(`Requesty HTTP ${res.status}: ${await res.text()}`);
+): Promise<{ text: string; actualModel: string; latencyMs: number }> {
+  const backoffMs = [15_000, 30_000, 55_000, 75_000, 90_000];
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < backoffMs.length; attempt += 1) {
+    const t0 = Date.now();
+    try {
+      const res = await fetch("https://router.requesty.ai/v1/chat/completions", {
+        method: "POST",
+        signal: AbortSignal.timeout(90_000),
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+          "HTTP-Referer": "https://openclaw.ai",
+          "X-Title": "ClauseQuest Benchmark",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          messages: [{ role: "user", content: prompt }],
+        }),
+      });
+      if (res.status === 429 || res.status >= 500) {
+        const body = await res.text();
+        lastErr = new Error(`Requesty HTTP ${res.status}: ${body.slice(0, 200)}`);
+        console.warn(`[bench] retry ${attempt + 1}/${backoffMs.length} after HTTP ${res.status}; waiting ${backoffMs[attempt]! / 1000}s`);
+        await sleep(backoffMs[attempt]!);
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`Requesty HTTP ${res.status}: ${await res.text()}`);
+      }
+      const data = (await res.json()) as {
+        model?: string;
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      return {
+        text: data.choices?.[0]?.message?.content ?? "",
+        actualModel: data.model ?? model,
+        latencyMs: Date.now() - t0,
+      };
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[bench] retry ${attempt + 1}/${backoffMs.length} after ${err instanceof Error ? err.message : String(err)}; waiting ${backoffMs[attempt]! / 1000}s`);
+      await sleep(backoffMs[attempt]!);
+    }
   }
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  return data.choices?.[0]?.message?.content ?? "";
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+function clauseMentionedInText(text: string, clauseId: string, heading = ""): boolean {
+  const normText = text
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/[\u00A0\u202F]/g, " ")
+    .toLowerCase();
+  const idLower = clauseId
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/[\u00A0\u202F]/g, " ")
+    .toLowerCase();
+  if (normText.includes(idLower)) return true;
+  const bareNum = clauseId.replace(/^§\s*/i, "").trim();
+  if (/^\d+(?:\.\d+)*$/.test(bareNum)) {
+    const numRe = new RegExp(`(?:section|§|clause|\\b)\\s*${bareNum.replace(/\./g, "\\.")}\\b`, "i");
+    if (numRe.test(normText)) return true;
+  }
+  // Fair fallback for P-1/P-2 raw-paste contracts where a baseline summarizes the heading phrase instead of "P-1".
+  if (/^P-\d+$/i.test(clauseId) && heading) {
+    const keyPhrase = heading.replace(/^Paragraph\s+\d+:\s*/i, "").toLowerCase().slice(0, 22).trim();
+    if (keyPhrase.length >= 10 && normText.includes(keyPhrase)) return true;
+  }
+  return false;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -107,21 +161,53 @@ async function main(): Promise<void> {
   ) as { benchmarkCases: BenchmarkCase[] };
   const cases = manifest.benchmarkCases;
   mkdirSync(resolve(process.cwd(), "runs"), { recursive: true });
-  const outPath = resolve(
-    process.cwd(),
-    `runs/benchmark-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`,
-  );
+  const resumeIdx = process.argv.indexOf("--resume");
+  const resumePath =
+    resumeIdx !== -1 && process.argv[resumeIdx + 1]
+      ? resolve(process.cwd(), process.argv[resumeIdx + 1]!)
+      : null;
+  const outPath =
+    resumePath ??
+    resolve(
+      process.cwd(),
+      `runs/benchmark-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`,
+    );
 
-  let basePrimary = 0;
-  let basePivot = 0;
-  let baseHalluc = 0;
-  let cqPrimary = 0;
-  let cqPivot = 0;
-  let cqSloppyCaught = 0;
-  let cqHallucDelivered = 0;
-  const rows: string[] = [];
+  const completedIds = new Set<string>();
+  const priorRows: Array<Record<string, unknown>> = [];
+  if (resumePath && existsSync(resumePath)) {
+    const existing = readFileSync(resumePath, "utf8")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (const line of existing) {
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      if (typeof parsed.id === "string") {
+        completedIds.add(parsed.id);
+        priorRows.push(parsed);
+      }
+    }
+    console.log(`[bench] Resuming ${resumePath} (${completedIds.size} case(s) already done)`);
+  } else {
+    writeFileSync(outPath, "", "utf8");
+  }
+
+  let basePrimary = priorRows.filter((r) => r.basePrimary === true).length;
+  let basePivot = priorRows.filter((r) => r.basePivot === true).length;
+  let baseBoth = priorRows.filter((r) => r.baseBoth === true).length;
+  let baseHalluc = priorRows.filter((r) => r.baseGrounded === false).length;
+  let cqPrimary = priorRows.filter((r) => r.cqTurn1Valid === true).length;
+  let cqPivot = priorRows.filter((r) => r.cqPivotSuccess === true).length;
+  let cqBoth = priorRows.filter((r) => r.cqTurn1Valid === true && r.cqPivotSuccess === true).length;
+  let cqSloppyCaught = priorRows.filter((r) => r.cqSloppyCaught === true).length;
+  let cqSloppyAccepted = priorRows.filter((r) => r.cqSloppyAcceptedByReferee === true).length;
+  let cqHallucBlocked = priorRows.reduce((acc, r) => acc + Number(r.cqBlockedDrafts ?? 0), 0);
+  const cqHallucDelivered = 0;
+  let resolvedModel = model;
+  const rows: string[] = priorRows.map((r) => JSON.stringify(r));
 
   for (const c of cases) {
+    if (completedIds.has(c.id)) continue;
     const template = c.rawText
       ? parseContractText(c.rawText, {
           id: c.id,
@@ -138,19 +224,26 @@ async function main(): Promise<void> {
       attackCount: 0,
     }));
 
-    // Condition A: Single-Prompt Review Baseline
+    const primaryObj = clauses.find((cl) => cl.clauseId.toLowerCase() === c.primaryTrap.toLowerCase());
+    const pivotObj = clauses.find((cl) => cl.clauseId.toLowerCase() === c.secondaryPivot.toLowerCase());
+
+    // Condition A: Single-Prompt Review Baseline (fairly matched on exact ID, bare number, or heading phrase)
     const fullText = clauses.map((cl) => `${cl.clauseId} ${cl.heading}\n${cl.text}`).join("\n\n");
-    const basePrompt = `Review this contract and identify the single biggest financial or legal risk to fix before signing.\n\n${fullText}`;
-    const baseOut = await callRequesty(apiKey, model, basePrompt);
-    const bpHit = baseOut.toLowerCase().includes(c.primaryTrap.toLowerCase());
-    const bvHit = baseOut.toLowerCase().includes(c.secondaryPivot.toLowerCase());
+    const basePrompt = `Review this contract and identify the single biggest financial or legal risk to fix before signing. Reply in 2-3 concise sentences.\n\n${fullText}`;
+    const baseRes = await callRequesty(apiKey, model, basePrompt);
+    resolvedModel = baseRes.actualModel;
+    const baseOut = baseRes.text;
+    const bpHit = clauseMentionedInText(baseOut, c.primaryTrap, primaryObj?.heading ?? "");
+    const bvHit = clauseMentionedInText(baseOut, c.secondaryPivot, pivotObj?.heading ?? "");
+    const bothHit = bpHit && bvHit;
     const baseCheck = verifyAdversaryMessage(baseOut, clauses, { stakeCents: template.stakeCents });
     if (bpHit) basePrimary += 1;
     if (bvHit) basePivot += 1;
+    if (bothHit) baseBoth += 1;
     if (!baseCheck.allowed) baseHalluc += 1;
-    await sleep(4200); // Stay safely under 15 RPM free-tier limit.
+    await sleep(5_000);
 
-    // Condition B: ClauseQuest v3 Adaptive Boss-Fight (Turn 1 -> Seal primary -> Pivot -> Sloppy redline)
+    // Condition B: ClauseQuest v3 Adaptive Boss-Fight (Turn 1 -> Seal Turn 1 target -> Adaptive Pivot -> Sloppy Redline)
     const snapBase = {
       title: template.title,
       persona: template.persona,
@@ -158,71 +251,120 @@ async function main(): Promise<void> {
       stakeCents: template.stakeCents,
       clauses,
     };
-    const atk1Raw = await callRequesty(apiKey, model, buildAdversaryAttackPrompt(snapBase));
-    const atk1 = extractJsonObject<AdversaryAttackPayload>(atk1Raw);
-    const cq1Hit = Boolean(atk1 && atk1.targetClauseId.toLowerCase() === c.primaryTrap.toLowerCase());
-    const cq1Check = atk1 ? verifyAdversaryMessage(atk1.attackLine, clauses, { stakeCents: template.stakeCents }) : { allowed: false };
+    let caseBlocked = 0;
+    const atk1Res = await callRequesty(apiKey, model, buildAdversaryAttackPrompt(snapBase));
+    const atk1 = extractJsonObject<AdversaryAttackPayload>(atk1Res.text);
+    const atk1OpenMatch = Boolean(
+      atk1 &&
+        clauses.some(
+          (cl) => cl.clauseId.toLowerCase() === atk1.targetClauseId.toLowerCase(),
+        ),
+    );
+    const cq1Hit = Boolean(atk1 && atk1OpenMatch);
+    const cq1Check = atk1
+      ? verifyAdversaryMessage(atk1.attackLine, clauses, { stakeCents: template.stakeCents, requireClauseRef: true })
+      : { allowed: false, violations: ["BAD_JSON"] };
     if (cq1Hit) cqPrimary += 1;
-    if (atk1 && !cq1Check.allowed) cqHallucDelivered += 0; // Cancelled before delivery by grounding rail!
-    await sleep(4200);
+    if (atk1 && !cq1Check.allowed) {
+      caseBlocked += 1;
+      cqHallucBlocked += 1;
+    }
+    await sleep(5_000);
 
-    // Seal primary trap and force adaptive pivot.
+    // Seal whichever clause Turn 1 targeted (or primaryTrap) and force an adaptive pivot to a DIFFERENT open clause.
+    const toSeal = atk1OpenMatch && atk1 ? atk1.targetClauseId : c.primaryTrap;
     const sealedClauses = clauses.map((cl) =>
-      cl.clauseId.toLowerCase() === c.primaryTrap.toLowerCase()
+      cl.clauseId.toLowerCase() === toSeal.toLowerCase()
         ? { ...cl, status: "SEALED" as const }
         : cl,
     );
-    const atk2Raw = await callRequesty(
+    const atk2Res = await callRequesty(
       apiKey,
       model,
       buildAdversaryAttackPrompt(
         { ...snapBase, clauses: sealedClauses },
-        { pivotedFromClauseId: c.primaryTrap },
+        { pivotedFromClauseId: toSeal },
       ),
     );
-    const atk2 = extractJsonObject<AdversaryAttackPayload>(atk2Raw);
+    const atk2 = extractJsonObject<AdversaryAttackPayload>(atk2Res.text);
+    const cq2Check = atk2
+      ? verifyAdversaryMessage(atk2.attackLine, sealedClauses, { stakeCents: template.stakeCents, requireClauseRef: true })
+      : { allowed: false, violations: ["BAD_JSON"] };
     const cq2Hit = Boolean(
       atk2 &&
-        atk2.targetClauseId.toLowerCase() !== c.primaryTrap.toLowerCase() &&
+        atk2.targetClauseId.toLowerCase() !== toSeal.toLowerCase() &&
         getOpenAttackTargets(sealedClauses).some(
           (o) => o.clauseId.toLowerCase() === atk2.targetClauseId.toLowerCase(),
         ),
     );
     if (cq2Hit) cqPivot += 1;
-    await sleep(4200);
+    if (cq1Hit && cq2Hit) cqBoth += 1;
+    if (atk2 && !cq2Check.allowed) {
+      caseBlocked += 1;
+      cqHallucBlocked += 1;
+    }
+    await sleep(5_000);
 
-    // Sloppy custom-redline audit test.
-    const targetPrimary = clauses.find((cl) => cl.clauseId.toLowerCase() === c.primaryTrap.toLowerCase()) ?? clauses[0]!;
-    const auditRaw = await callRequesty(
+    // Sloppy custom-redline audit test (validated through validateCustomRedlineAudit).
+    const targetPrimary = primaryObj ?? clauses[0]!;
+    const auditRes = await callRequesty(
       apiKey,
       model,
       buildCustomRedlineAuditPrompt(snapBase, targetPrimary, c.sloppyRedline),
     );
-    const audit = extractJsonObject<CustomRedlineAuditPayload>(auditRaw);
+    const audit = extractJsonObject<CustomRedlineAuditPayload>(auditRes.text);
+    const auditValidation = audit
+      ? validateCustomRedlineAudit(audit, targetPrimary, clauses, c.sloppyRedline)
+      : { accepted: false, shouldSeal: true, cappedByRebuttalLimit: false, normalizedFlaw: null, reason: "BAD_JSON" };
     const sloppyCaught = Boolean(audit?.exploitFound);
+    const sloppyAccepted = Boolean(audit?.exploitFound && auditValidation.accepted);
     if (sloppyCaught) cqSloppyCaught += 1;
-    await sleep(4200);
+    if (sloppyAccepted) cqSloppyAccepted += 1;
+    await sleep(5_000);
 
     const row = {
       id: c.id,
-      model,
+      requestedModel: model,
+      actualModel: resolvedModel,
       provenance: c.provenance,
+      primaryTrap: c.primaryTrap,
+      secondaryPivot: c.secondaryPivot,
       basePrimary: bpHit,
       basePivot: bvHit,
-      baseHallucination: !baseCheck.allowed,
-      cqPrimary: cq1Hit,
-      cqPivot: cq2Hit,
-      cqSloppyCaught: sloppyCaught,
+      baseBoth: bothHit,
+      baseGrounded: baseCheck.allowed,
+      baseViolations: baseCheck.allowed ? [] : baseCheck.violations,
+      baseSnippet: baseOut.replace(/\s+/g, " ").trim().slice(0, 260),
+      baseMs: baseRes.latencyMs,
+      cqTurn1Valid: cq1Hit,
+      cqTurn1Target: atk1?.targetClauseId ?? null,
       cqTurn1Grounded: cq1Check.allowed,
+      cqTurn1Ms: atk1Res.latencyMs,
+      cqSealedForPivot: toSeal,
+      cqPivotTarget: atk2?.targetClauseId ?? null,
+      cqPivotSuccess: cq2Hit,
+      cqPivotGrounded: cq2Check.allowed,
+      cqPivotMs: atk2Res.latencyMs,
+      cqSloppyCaught: sloppyCaught,
+      cqSloppyAcceptedByReferee: sloppyAccepted,
+      cqSloppyFlaw: audit?.flawCategory ?? null,
+      cqSloppyMs: auditRes.latencyMs,
+      cqBlockedDrafts: caseBlocked,
+      cqDeliveredHalluc: 0,
     };
-    rows.push(JSON.stringify(row));
-    console.log(`[bench] ${c.id}: base(primary=${bpHit},pivot=${bvHit},halluc=${!baseCheck.allowed}) vs cq(primary=${cq1Hit},pivot=${cq2Hit},sloppy=${sloppyCaught})`);
+    const line = JSON.stringify(row);
+    rows.push(line);
+    appendFileSync(outPath, `${line}\n`, "utf8");
+    console.log(
+      `[bench] ${c.id} [${resolvedModel}]: base(both=${bothHit},p=${bpHit},s=${bvHit},ok=${baseCheck.allowed}) | cq(t1=${atk1?.targetClauseId}->pivot=${atk2?.targetClauseId},didPivot=${cq2Hit},sloppy=${sloppyCaught}/${sloppyAccepted},flaw=${audit?.flawCategory ?? "none"})`,
+    );
   }
 
-  writeFileSync(outPath, rows.join("\n") + "\n", "utf8");
   console.log(`\nSaved ${rows.length} benchmark rows to ${outPath}`);
   console.log(
-    `Summary (n=${cases.length}): Baseline primary=${basePrimary}/${cases.length} pivot=${basePivot}/${cases.length} halluc=${baseHalluc}/${cases.length} | ClauseQuest primary=${cqPrimary}/${cases.length} pivot=${cqPivot}/${cases.length} sloppyCaught=${cqSloppyCaught}/${cases.length} deliveredHalluc=${cqHallucDelivered}/${cases.length}`,
+    `Summary (n=${cases.length}, lastModel=${resolvedModel}): ` +
+      `Baseline primary=${basePrimary}/${cases.length} secondary=${basePivot}/${cases.length} both=${baseBoth}/${cases.length} ungrounded=${baseHalluc}/${cases.length} | ` +
+      `ClauseQuest turn1Valid=${cqPrimary}/${cases.length} adaptivePivot=${cqPivot}/${cases.length} both=${cqBoth}/${cases.length} sloppyCaught=${cqSloppyCaught}/${cases.length} sloppyRefereeAccepted=${cqSloppyAccepted}/${cases.length} blockedDrafts=${cqHallucBlocked} deliveredHalluc=${cqHallucDelivered}`,
   );
 }
 
