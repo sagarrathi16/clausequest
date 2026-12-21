@@ -1,0 +1,56 @@
+{
+  "mode": "OFFLINE_REPLAY",
+  "note": "Deterministic recorded responses served ONLY by the local 127.0.0.1 loopback replay server (npm run demo:offline). Never claimed as live LLM inference.",
+  "groundingBluffSample": {
+    "targetClauseId": "§99.1",
+    "citedQuote": "Tenant owes $2,500.00 penalty for breathing air",
+    "attackLine": "Under §99.1, you must pay $2,500.00 immediately because \"Tenant owes $2,500.00 penalty for breathing air\"!"
+  },
+  "attacksByClauseId": {
+    "§14.2": {
+      "targetClauseId": "§14.2",
+      "citedQuote": "Landlord may deduct the full invoice amount directly from the $2,000.00 Security Deposit without itemized receipts",
+      "attackLine": "Under §14.2, a Dec 24 burst pipe without 72-hour advance notice means \"Landlord may deduct the full invoice amount directly from the $2,000.00 Security Deposit without itemized receipts\" — taking $850.00 straight out of your deposit."
+    },
+    "§19.4": {
+      "targetClauseId": "§19.4",
+      "citedQuote": "Tenant shall reimburse all of Landlord's attorneys' fees, collection agency costs, and administrative charges in full, without monetary limit",
+      "attackLine": "Nice save sealing §14.2 — I pivot to §19.4! \"Tenant shall reimburse all of Landlord's attorneys' fees, collection agency costs, and administrative charges in full, without monetary limit\" — an UNCAPPED fee trap even if I win one minor point."
+    },
+    "§22": {
+      "targetClauseId": "§22",
+      "citedQuote": "this Lease automatically renews for a full 12-month term with a 12% rent increase",
+      "attackLine": "Pivoting to §22! Miss the certified 60-day mail deadline and \"this Lease automatically renews for a full 12-month term with a 12% rent increase\" — locking in a $1,150.00 early-exit forfeiture."
+    },
+    "§7.1": {
+      "targetClauseId": "§7.1",
+      "citedQuote": "Client's sole subjective satisfaction with no limit on revision rounds",
+      "attackLine": "Under §7.1, payment hinges on \"Client's sole subjective satisfaction with no limit on revision rounds\" — allowing me to hold back $1,200.00 of your $3,500.00 Project Fee indefinitely."
+    },
+    "§11.3": {
+      "targetClauseId": "§11.3",
+      "citedQuote": "irrevocably assigns all right, title, and interest in every script, library, prompt template, and pre-existing tool",
+      "attackLine": "§7.1 is closed — pivoting to §11.3! Your draft \"irrevocably assigns all right, title, and interest in every script, library, prompt template, and pre-existing tool\" — an UNCAPPED grab of your reusable career toolkit."
+    },
+    "§15.2": {
+      "targetClauseId": "§15.2",
+      "citedQuote": "Client may terminate for convenience at any time on 24 hours notice with no cancellation or kill fee owed",
+      "attackLine": "Pivoting to §15.2! \"Client may terminate for convenience at any time on 24 hours notice with no cancellation or kill fee owed\" — leaving $2,300.00 exposed on Net-90 terms."
+    },
+    "§8.4": {
+      "targetClauseId": "§8.4",
+      "citedQuote": "excludes any third-party cloud, DNS, or database failure from downtime calculations",
+      "attackLine": "Under §8.4, this SLA \"excludes any third-party cloud, DNS, or database failure from downtime calculations\" — wiping out credit for your $1,500.00 outage unless filed in 24 hours."
+    },
+    "§12.1": {
+      "targetClauseId": "§12.1",
+      "citedQuote": "Customer shall indemnify, defend, and hold Vendor harmless from all third-party claims, damages, and legal expenses",
+      "attackLine": "§8.4 is sealed — pivoting to §12.1! \"Customer shall indemnify, defend, and hold Vendor harmless from all third-party claims, damages, and legal expenses\" without any monetary limit, while my cap stops at $100.00."
+    },
+    "§18.3": {
+      "targetClauseId": "§18.3",
+      "citedQuote": "automatically renews for an additional 12 months at a 25% price uplift",
+      "attackLine": "Pivoting to §18.3! Miss the 90-day legal mailbox deadline and the contract \"automatically renews for an additional 12 months at a 25% price uplift\" — triggering a $3,500.00 non-refundable lock-in."
+    }
+  }
+}
