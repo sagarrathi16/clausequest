@@ -866,9 +866,19 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       assert.equal(debBody.code, "RATE_LIMITED");
       assert.match(debBody.error, /too many requests/i);
       assert.equal(
+        debBody.snapshot.turns.filter((t: { action: string }) => t.action === "DEBATE_ARGUMENT").length,
+        0,
+        "Must NOT persist duplicate DEBATE_ARGUMENT bubble when HTTP 429 occurs",
+      );
+      assert.equal(
         debBody.snapshot.turns.filter((t: { action: string }) => t.action === "DEBATE_REPLY").length,
         0,
         "Must NOT fabricate a canned debate reply on HTTP 429",
+      );
+      assert.equal(
+        debBody.snapshot.clauses.find((c: ContractClause) => c.clauseId === "§22").debateTurnsCount,
+        0,
+        "Must NOT inflate debateTurnsCount on HTTP 429",
       );
 
       const coachCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/coach`, {
@@ -897,8 +907,90 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       const c22AfterProp = svc429.store.getGame(snap.gameId)!.clauses.find((c) => c.clauseId === "§22")!;
       assert.equal(c22AfterProp.status, "OPEN", "API outage must NOT falsely flip clause status to AT_RISK");
       assert.equal(c22AfterProp.appliedRedline, null);
+      assert.equal(c22AfterProp.draftRevisionCount, 0, "Must NOT inflate draftRevisionCount on HTTP 429");
+      assert.equal(
+        svc429.store.getGame(snap.gameId)!.turns.filter((t) => t.action === "CLAUSE_PROPOSAL").length,
+        0,
+        "Must NOT insert duplicate CLAUSE_PROPOSAL bubble on HTTP 429",
+      );
+
+      // Preset proposal (/api/patch) surfaces apiWarning if the follow-up pivot hits 429.
+      const mockRetry = makeMockApi(":memory:");
+      let failNext = true;
+      const svcPresetWarn = registerClauseQuestPlugin(mockRetry.api, {
+        mode: "LIVE_REQUESTY",
+        modelId: "requesty/requesty-free",
+        modelRunner: async ({ prompt }) => {
+          if (prompt.includes("<proposed_redline>")) {
+            return JSON.stringify({
+              exploitFound: false,
+              flawCategory: null,
+              citedQuote: "30 days",
+              attackLine: "Agreed on 30 days email notice for §22.",
+            });
+          }
+          if (failNext) {
+            failNext = false;
+            return JSON.stringify({
+              targetClauseId: "§22",
+              citedQuote: "60 days prior to Lease",
+              attackLine: "Under §22, certified notice risks $1,150.00.",
+            });
+          }
+          throw new Error("HTTP 429 Too Many Requests");
+        },
+      });
+      const hPreset = createWarboardHttpHandler(svcPresetWarn);
+      try {
+        const sP = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/start`, {
+          contractId: "apartment-lease",
+        });
+        await hPreset(sP.req, sP.res);
+        const snapP = JSON.parse((await sP.done()).text);
+        const pCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/patch`, {
+          gameId: snapP.gameId,
+          clauseId: "§22",
+          patchId: "lease-22-mtm",
+        });
+        await hPreset(pCall.req, pCall.res);
+        const pBody = JSON.parse((await pCall.done()).text);
+        assert.equal(pBody.risk.sealedCount, 1, "Agreed edit must still save when follow-up pivot hits 429");
+        assert.equal(pBody.apiWarning?.code, "RATE_LIMITED", "/api/patch must surface apiWarning");
+      } finally {
+        svcPresetWarn.store.close();
+      }
     } finally {
       svc429.store.close();
+    }
+
+    // 3b. OFFLINE_REPLAY must stamp DETERMINISTIC (never VERIFIED) consistently across all turns.
+    const replay = await startOfflineReplayServer();
+    const mockReplay = makeMockApi(":memory:");
+    const svcReplay = registerClauseQuestPlugin(mockReplay.api, {
+      mode: "OFFLINE_REPLAY",
+      modelId: "clausequest-offline-replay",
+      modelRunner: async ({ prompt }) => {
+        const res = await fetch(`${replay.url}/chat/completions`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model: "clausequest-offline-replay", messages: [{ role: "user", content: prompt }] }),
+        });
+        const data = (await res.json()) as { choices: Array<{ message: { content: string } }> };
+        return data.choices[0]!.message.content;
+      },
+    });
+    try {
+      const sr = await svcReplay.startGame({ contractId: "apartment-lease" });
+      const dr = await svcReplay.sendDebateMessage({ gameId: sr.gameId, clauseId: "§22", message: "Can we simplify the notice rule?" });
+      const cr = await svcReplay.askAdvocate({ gameId: sr.gameId, clauseId: "§22", mode: "coach" });
+      const pr = await svcReplay.submitClauseProposal({ gameId: sr.gameId, clauseId: "§22", formalText: cr.coachTurn.metadata!.draftClauseText! });
+      for (const turn of pr.snapshot.turns) {
+        assert.notEqual(turn.groundingStatus, "VERIFIED", `OFFLINE_REPLAY turn ${turn.action} must NOT be stamped VERIFIED`);
+      }
+      assert.ok(dr.snapshot.turns.some((t) => t.action === "DEBATE_REPLY" && t.groundingStatus === "DETERMINISTIC"));
+    } finally {
+      await replay.close();
+      svcReplay.store.close();
     }
 
     // 4. Uploaded contracts never receive hardcoded patchOptions, fake $2,000 stake, or fake sequential chainsTo.

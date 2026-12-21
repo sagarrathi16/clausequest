@@ -2050,7 +2050,9 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         const checkBadge =
           t.groundingStatus === "VERIFIED"
             ? '<span class="tag tag-green" style="font-size:10.5px;padding:1px 7px;">Quote checked</span>'
-            : "";
+            : (t.groundingStatus === "DETERMINISTIC"
+                ? '<span class="tag tag-neutral" style="font-size:10.5px;padding:1px 7px;">Replay</span>'
+                : "");
 
         return (
           '<div class="bubble role-adversary' + (isAgreed ? " agreed" : (isGap ? " gap" : "")) + (isLinked ? " linked-active" : "") + '" data-turn-id="' + t.id + '">' +
@@ -2782,6 +2784,9 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
             selectedClauseId = snap.activeClauseId || clauseId;
             setComposerMode("argue");
             setToast("Agreed. Updated " + clauseId + " in the Updated document.");
+            if (snap.apiWarning) {
+              showApiError(snap.apiWarning, () => retryOpeningTurn(snap.gameId));
+            }
           } else {
             selectedClauseId = clauseId;
             setToast("Counterparty raised an objection. Agreement unchanged.");
