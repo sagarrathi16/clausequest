@@ -216,7 +216,8 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       flex-wrap: wrap;
     }
     .exposure-block {
-      min-width: 190px;
+      min-width: 210px;
+      flex-shrink: 0;
       display: flex;
       flex-direction: column;
       gap: 7px;
@@ -254,26 +255,54 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     .progress-fill.done { background: var(--green-ink); }
 
     .clause-order-wrap {
-      flex: 1;
-      min-width: 280px;
+      margin-left: auto;
+      min-width: 0;
+      max-width: 100%;
       display: flex;
       flex-direction: column;
+      align-items: flex-end;
       gap: 6px;
+    }
+    .clause-track-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
     }
     .clause-track {
       display: flex;
       align-items: center;
+      justify-content: flex-start;
       gap: 8px;
+      max-width: 470px;
       overflow-x: auto;
-      padding: 2px 2px 4px;
+      padding: 4px 4px 6px;
       scrollbar-width: thin;
+      scroll-behavior: smooth;
     }
+    .track-scroll-btn {
+      appearance: none;
+      border: 1px solid var(--outline);
+      background: var(--paper);
+      color: var(--ink-muted);
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      display: none;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+    }
+    .track-scroll-btn.show { display: grid; }
+    .track-scroll-btn:hover:not(:disabled) { background: var(--surface-soft); color: var(--ink); }
+    .track-scroll-btn:disabled { opacity: 0.35; cursor: default; }
     .clause-pill {
       appearance: none;
       border: 1.5px solid transparent;
       border-radius: 14px;
       padding: 7px 12px;
-      min-width: 118px;
+      width: 132px;
       flex-shrink: 0;
       text-align: left;
       cursor: pointer;
@@ -316,20 +345,37 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       font-weight: 600;
       opacity: 0.9;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .clause-pill-dep {
       font-size: 10.5px;
       opacity: 0.76;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .connector { color: #8A96A8; flex-shrink: 0; display: grid; place-items: center; }
     .track-meta {
       display: flex;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-end;
+      text-align: right;
       gap: 10px;
       flex-wrap: wrap;
       font-size: 12px;
       color: var(--ink-muted);
+    }
+    @media (max-width: 820px) {
+      .clause-order-wrap {
+        margin-left: 0;
+        width: 100%;
+        align-items: stretch;
+      }
+      .clause-track-row { width: 100%; }
+      .clause-track { max-width: 100%; flex: 1; }
+      .track-meta { justify-content: flex-start; text-align: left; }
     }
 
     /* Tags & info button */
@@ -1228,13 +1274,21 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           <span class="tag tag-amber" id="hero-uncapped" style="display:none;"></span>
         </div>
         <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+        <span class="toast-inline" id="live-toast"></span>
       </div>
 
       <div class="clause-order-wrap">
-        <div class="clause-track" id="clause-track" aria-label="Dependency-ordered clauses"></div>
+        <div class="clause-track-row">
+          <button type="button" class="track-scroll-btn" id="track-prev" aria-label="Scroll clauses left" title="Scroll left">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+          </button>
+          <div class="clause-track" id="clause-track" aria-label="Dependency-ordered clauses"></div>
+          <button type="button" class="track-scroll-btn" id="track-next" aria-label="Scroll clauses right" title="Scroll right">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+        </div>
         <div class="track-meta">
           <span id="track-meta"></span>
-          <span class="toast-inline" id="live-toast"></span>
         </div>
       </div>
     </section>
@@ -2111,11 +2165,28 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
         });
 
+        const hasOverflow = ordClauses.length > 3;
+        const prevBtn = document.getElementById("track-prev");
+        const nextBtn = document.getElementById("track-next");
+        if (prevBtn && nextBtn) {
+          prevBtn.className = "track-scroll-btn" + (hasOverflow ? " show" : "");
+          nextBtn.className = "track-scroll-btn" + (hasOverflow ? " show" : "");
+        }
+        const selectedBtn = track.querySelector("button.clause-pill.selected");
+        if (selectedBtn && hasOverflow) {
+          const tRect = track.getBoundingClientRect();
+          const bRect = selectedBtn.getBoundingClientRect();
+          const targetLeft = track.scrollLeft + (bRect.left - tRect.left) - (track.clientWidth - bRect.width) / 2;
+          track.scrollLeft = Math.max(0, targetLeft);
+        }
+        requestAnimationFrame(syncTrackScrollBtns);
+
         const switchNote = snap.lastPivotFromClauseId && snap.activeClauseId
           ? " — switched from " + snap.lastPivotFromClauseId + " to " + snap.activeClauseId
           : "";
+        const scrollHint = hasOverflow ? " — scroll to view all " + ordClauses.length : "";
         document.getElementById("track-meta").textContent =
-          "Order: independent first, linked last — " + snap.risk.sealedCount + " of " + snap.clauses.length + " agreed" + switchNote;
+          "Order: independent first, linked last — " + snap.risk.sealedCount + " of " + snap.clauses.length + " agreed" + switchNote + scrollHint;
 
         // Top banners
         const bannerSlot = document.getElementById("banner-slot");
@@ -2704,10 +2775,29 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         }
       });
 
+      function syncTrackScrollBtns() {
+        const track = document.getElementById("clause-track");
+        const prevBtn = document.getElementById("track-prev");
+        const nextBtn = document.getElementById("track-next");
+        if (!track || !prevBtn || !nextBtn) return;
+        prevBtn.disabled = track.scrollLeft <= 2;
+        nextBtn.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 2;
+      }
+
       // Redraw SVG thread line cleanly on scroll / resize
       document.getElementById("left-chat").addEventListener("scroll", () => requestAnimationFrame(drawThreadLink));
       document.getElementById("right-chat").addEventListener("scroll", () => requestAnimationFrame(drawThreadLink));
-      window.addEventListener("resize", () => requestAnimationFrame(drawThreadLink));
+      document.getElementById("clause-track").addEventListener("scroll", () => requestAnimationFrame(syncTrackScrollBtns));
+      document.getElementById("track-prev").addEventListener("click", () => {
+        document.getElementById("clause-track").scrollBy({ left: -170, behavior: "smooth" });
+      });
+      document.getElementById("track-next").addEventListener("click", () => {
+        document.getElementById("clause-track").scrollBy({ left: 170, behavior: "smooth" });
+      });
+      window.addEventListener("resize", () => {
+        requestAnimationFrame(drawThreadLink);
+        requestAnimationFrame(syncTrackScrollBtns);
+      });
 
       // Composer events
       document.getElementById("mode-argue").addEventListener("click", () => setComposerMode("argue"));
