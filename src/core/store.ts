@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
+  classifyClauseSeverity,
   computeRiskSummary,
   scanPromptInjection,
 } from "./clause-engine.ts";
@@ -243,22 +244,28 @@ export class ClauseStore {
       .prepare(`SELECT * FROM turns WHERE game_id = ? ORDER BY id ASC`)
       .all(gameId) as unknown as TurnRow[];
 
-    const clauses: ContractClause[] = clauseRows.map((r) => ({
-      clauseId: r.clause_id,
-      heading: r.heading,
-      text: r.text,
-      status: r.status,
-      vectorType: r.vector_type,
-      quantifiedCents: r.quantified_cents,
-      uncapped: r.uncapped === 1,
-      chainsTo: JSON.parse(r.chains_to_json) as string[],
-      patchOptions: JSON.parse(r.patch_options_json) as PatchOption[],
-      appliedRedline: r.applied_redline,
-      rebuttalCount: r.rebuttal_count,
-      attackCount: r.attack_count,
-      scenarioPrompt: r.scenario_prompt,
-      defaultAdversaryLine: r.default_adversary_line,
-    }));
+    const clauses: ContractClause[] = clauseRows.map((r) => {
+      const base: ContractClause = {
+        clauseId: r.clause_id,
+        heading: r.heading,
+        text: r.text,
+        status: r.status,
+        vectorType: r.vector_type,
+        quantifiedCents: r.quantified_cents,
+        uncapped: r.uncapped === 1,
+        chainsTo: JSON.parse(r.chains_to_json) as string[],
+        patchOptions: JSON.parse(r.patch_options_json) as PatchOption[],
+        appliedRedline: r.applied_redline,
+        rebuttalCount: r.rebuttal_count,
+        attackCount: r.attack_count,
+        scenarioPrompt: r.scenario_prompt,
+        defaultAdversaryLine: r.default_adversary_line,
+      };
+      return {
+        ...base,
+        severity: classifyClauseSeverity(base),
+      };
+    });
 
     const turns: TurnRecord[] = turnRows.map((t) => ({
       id: t.id,

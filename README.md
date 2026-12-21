@@ -4,7 +4,7 @@
 
 ![ClauseQuest Live Boss Fight: Turn 1 strikes §14.2, Adversary catches a vague custom redline, sealing §14.2 triggers an adaptive pivot to §19.4, clearing all traps hits $0.00](./docs/assets/opening.gif)
 
-Paste any rental lease, freelance MSA, or SaaS/vendor agreement into **OpenClaw** and fight an adversarial Landlord, Client, or Vendor bot before you sign. Every loophole you patch locks that clause deterministically and forces the isolated **Adversary** agent to pivot live to the next open clause (`§14.2 ──▶ §19.4 ──▶ §22`) — or stress-test your own custom plain-English redline — until zero traps remain.
+Upload any rental lease, freelance MSA, or SaaS/vendor agreement **PDF** (or paste raw text) into **OpenClaw** and fight an adversarial Landlord, Client, or Vendor bot before you sign. **Pure-JS `pdfjs-dist` extraction** pulls **every clause** from the PDF (never capped at 3), highlights serious clauses in a structured **`Original`** tab, and updates a second browser-style **`Updated · N`** tab live with inline old-vs-new diffs after every fix. Patching one loophole locks that clause deterministically and forces the isolated **Adversary** agent to pivot live to the next open clause (`§14.2 ──▶ §19.4 ──▶ §22`) — or stress-test your own custom plain-English redline — until zero traps remain.
 
 ## Try It Keyless in 1 Command (`Replay`) or Live in OpenClaw Gateway
 
@@ -21,11 +21,12 @@ npm install && npm run build && npm test && npm run demo:offline
 ## How It Works (`OpenClaw 2026.11.7` · Pure Node.js + TypeScript)
 
 ```text
-[Apartment Lease ($2,000) | Freelance MSA ($3,500) | SaaS Vendor ($5,000) | Raw Paste]
+[Apartment Lease ($2,000) | Freelance MSA ($3,500) | SaaS Vendor ($5,000) | PDF / Raw Paste]
    │
    ▼
-[Deterministic ClauseEngine (src/core/clause-engine.ts + decimal.js)]
-   ├─ Parses §/Section/Article (or automatic P-1/P-2 fallback) + chain links
+[Pure-JS PDF Extractor (src/core/pdf-extract.ts + pdfjs-dist) + ClauseEngine (decimal.js)]
+   ├─ Extracts selectable PDF text (8 MB / 40-page cap, fails closed on scanned PDFs)
+   ├─ Parses §/Section/Article/numbered clauses (up to 40, or P-1/P-2 fallback) + severity tags
    ├─ Isolates text in <untrusted_contract_text> + flags INJECTION_ATTEMPT_DETECTED
    └─ Tracks Quantified ($ Decimal) separately from ⚠ UNCAPPED traps (0 LLM math)
    │
@@ -34,8 +35,8 @@ npm install && npm run build && npm test && npm run demo:offline
    ├─ Isolated Adversary & Advocate agentDirs (agentToAgent: false, tools.deny)
    ├─ clausequest-isolation-gate trusted tool policy + 5 typed TypeBox tools
    ├─ Fail-closed message_sending { cancel: true } citation / $ / negation rail
-   ├─ Adaptive pivot across remaining OPEN clauses + 1-rebuttal custom redline audit
-   └─ /plugins/clausequest Warboard (auth: gateway) + Pre-Sign Redline Patch (.md)
+   ├─ Adaptive pivot loop + 1-rebuttal custom-redline audit
+   └─ /plugins/clausequest Material 3 Duel + Original / Updated · N Browser-Tab Viewer + .md Export
 ```
 
 ## Live Requesty Mode & 10-Case Benchmark
@@ -60,13 +61,13 @@ npm install && npm run build && npm test && npm run demo:offline
 
 ## Repository Layout & Key Commands
 
-- `src/core/` — `clause-engine.ts` (`decimal.js` math, parser, grounding rail, prompt fence, export), `contracts.ts` (3 negotiable contracts + injection sample), `store.ts` (`node:sqlite` WAL), `replay-server.ts` (`127.0.0.1` loopback replay).
-- `src/plugin/` — `index.ts` (`definePluginEntry`), `register.ts` (5 tools, `clausequest-isolation-gate`, `message_sending` hook, `/plugins/clausequest` route, `clausequest.state` Gateway RPC).
-- `src/ui/warboard.ts` — Zero-React, XSS-safe Tactical Contract Duel Board.
+- `src/core/` — `pdf-extract.ts` (pure-JS `pdfjs-dist` PDF extractor), `clause-engine.ts` (`decimal.js` math, multi-clause parser & severity classifier, grounding rail, prompt fence, export), `contracts.ts` (3 negotiable contracts + injection sample), `store.ts` (`node:sqlite` WAL), `replay-server.ts` (`127.0.0.1` loopback replay).
+- `src/plugin/` — `index.ts` (`definePluginEntry`), `register.ts` (5 tools, `clausequest-isolation-gate`, `message_sending` hook, `/plugins/clausequest` route + `/api/upload-pdf`, `clausequest.state` Gateway RPC).
+- `src/ui/warboard.ts` — Zero-React, XSS-safe Material 3 Expressive Duel + `Original` / `Updated · N` Document Viewer.
 - `agents/adversary/`, `agents/advocate/` — Isolated `SOUL.md` & `AGENTS.md` workspaces (`< 4k` chars).
 - `skills/clausequest-boss/SKILL.md` — Installable OpenClaw skill.
-- `scripts/demo-offline.ts`, `scripts/run-benchmark.ts` — Keyless replay server & live Requesty benchmark.
-- `tests/clausequest.test.ts` — Unified `node --test` suite (`npm test`).
+- `scripts/demo-offline.ts`, `scripts/demo-live.ts`, `scripts/run-benchmark.ts` — Keyless replay server, live Requesty runner & live benchmark.
+- `tests/clausequest.test.ts` — Unified `node --test` suite (`9/9` pass, `npm test`).
 - `docs/` — Full planning, architecture, PRD, red-team, compliance, and DEV pitch documentation.
 
 ## License

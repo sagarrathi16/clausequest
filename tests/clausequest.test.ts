@@ -15,6 +15,7 @@ import {
   verifyAdversaryMessage,
   wrapUntrustedContractText,
 } from "../src/core/clause-engine.ts";
+import { extractTextFromPdfBytes } from "../src/core/pdf-extract.ts";
 import { startOfflineReplayServer } from "../src/core/replay-server.ts";
 import { ClauseStore } from "../src/core/store.ts";
 import {
@@ -554,6 +555,106 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
     } finally {
       await replay.close();
       store.close();
+    }
+  });
+
+  it("extracts all clauses dynamically from a real multi-clause PDF and fails closed on invalid bytes", async () => {
+    // Reject non-PDF bytes cleanly.
+    await assert.rejects(
+      () => extractTextFromPdfBytes(new Uint8Array(Buffer.from("not a pdf"))),
+      /missing %PDF- header/i,
+    );
+
+    // Construct a real minimal valid single-page PDF with 6 numbered clauses wrapped within page margins (proving zero 3-clause cap!).
+    const pdfLines = [
+      "1. Parties and Definitions",
+      "This Residential Lease is entered between Owner and Tenant",
+      "for Apartment 4B under the terms stated below.",
+      "2. Term and Access",
+      "The lease term starts on January 1 and ends December 31",
+      "with standard key handover at noon.",
+      "3. Emergency Repair Deductions",
+      "Tenant pays any plumbing invoice not reported 72 hours prior;",
+      "Landlord may deduct $850.00 directly from the $2,000.00 deposit",
+      "without itemized receipts.",
+      "4. Late Notice Policy",
+      "Written notice for routine maintenance must be sent to the",
+      "property office during weekday business hours.",
+      "5. Legal and Collection Fees",
+      "Tenant shall reimburse all of Landlord's attorneys' fees and",
+      "collection charges without monetary limit in any dispute.",
+      "6. Automatic Renewal Penalty",
+      "This Lease automatically renews for 12 months unless certified",
+      "notice is sent 60 days ahead, with a $1,150.00 early exit penalty.",
+    ];
+    const escPdf = (s: string) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+    let stream = "BT /F1 11 Tf 40 760 Td 16 TL ";
+    for (const line of pdfLines) {
+      stream += `(${escPdf(line)}) Tj T* `;
+    }
+    stream += "ET";
+
+    const objects = [
+      "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+      "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+      "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
+      "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+      `5 0 obj << /Length ${Buffer.byteLength(stream, "latin1")} >> stream\n${stream}\nendstream endobj\n`,
+    ];
+    let pdfStr = "%PDF-1.4\n";
+    const offsets: number[] = [0];
+    for (const obj of objects) {
+      offsets.push(Buffer.byteLength(pdfStr, "latin1"));
+      pdfStr += obj;
+    }
+    const xrefStart = Buffer.byteLength(pdfStr, "latin1");
+    pdfStr += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objects.length; i += 1) {
+      pdfStr += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+    }
+    pdfStr += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+    const pdfBytes = Buffer.from(pdfStr, "latin1");
+
+    const extracted = await extractTextFromPdfBytes(new Uint8Array(pdfBytes));
+    assert.equal(extracted.pageCount, 1);
+    assert.ok(extracted.text.includes("Emergency Repair Deductions"));
+
+    const parsed = parseContractText(extracted.text, { title: "6-Clause PDF Lease" });
+    assert.equal(parsed.clauses.length, 6, "Must extract all 6 clauses (never capped at 3)");
+    assert.equal(parsed.clauses[0]!.severity, "LOW");
+    assert.equal(parsed.clauses[2]!.severity, "SERIOUS");
+    assert.ok(
+      parsed.clauses[2]!.text.includes("$850.00") &&
+        parsed.clauses[2]!.text.includes("$2,000.00") &&
+        parsed.clauses[2]!.text.includes("without itemized receipts."),
+      `Expected full multi-line §3 body, got: ${parsed.clauses[2]!.text}`,
+    );
+    assert.equal(parsed.clauses[4]!.uncapped, true);
+    assert.equal(parsed.clauses[5]!.vectorType, "AUTO_RENEWAL");
+    assert.ok(
+      parsed.clauses[5]!.text.includes("$1,150.00") &&
+        parsed.clauses[5]!.text.includes("early exit penalty."),
+      `Expected full multi-line §6 body, got: ${parsed.clauses[5]!.text}`,
+    );
+
+    // Verify POST /api/upload-pdf end-to-end.
+    const mock = makeMockApi(":memory:");
+    const service = registerClauseQuestPlugin(mock.api, { mode: "OFFLINE_REPLAY" });
+    const handler = createWarboardHttpHandler(service);
+    try {
+      const call = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/upload-pdf`, {
+        fileName: "6-clause-lease.pdf",
+        base64Data: pdfBytes.toString("base64"),
+      });
+      await handler(call.req, call.res);
+      const res = await call.done();
+      assert.equal(res.status, 200);
+      const payload = JSON.parse(res.text);
+      assert.equal(payload.extraction.totalClauses, 6);
+      assert.equal(payload.clauses.length, 6);
+      assert.ok(payload.risk.seriousCount >= 3);
+    } finally {
+      service.store.close();
     }
   });
 });

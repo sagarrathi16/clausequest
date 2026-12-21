@@ -16,21 +16,23 @@ cover_image: https://raw.githubusercontent.com/sagarrathi16/clausequest/main/doc
 
 Paste a rental lease, freelance MSA, or SaaS vendor agreement into a single-prompt chatbot, and you get one static warning that stops thinking after the first headline trap. **ClauseQuest** turns your contract into an **adaptive multi-agent boss fight inside OpenClaw** before you sign:
 
-1. **The Adversary Strikes First:** An isolated Landlord, Client, or Vendor agent targets your highest-leverage open loophole (`§14.2` pulls `$850.00` out of a `$2,000.00` deposit for a Dec 24 emergency repair).
-2. **Patch One Trap, Trigger an Adaptive Pivot:** Apply a structured counter-redline from **Advocate** (your isolated defender agent). Sealing `§14.2` locks it deterministically and sends only the *remaining* `OPEN` clauses back to **Adversary** — forcing a live pivot across chained clauses (`§14.2 ──▶ §19.4` *uncapped legal fees* `──▶ §22` *60-day auto-renewal*).
-3. **Your Custom Phrasing Gets Stress-Tested Directly:** Type your own plain-English edit (*"Landlord handles emergency repairs fairly."*), and **Adversary** inspects your wording inside `<proposed_redline>` and exploits concrete flaws (`UNCAPPED_COST`, `MISSING_DEADLINE`, `UNILATERAL_VETO`, or `COLLATERAL_CLAUSE_§19.4`) with verbatim quotes — capped at 1 rebuttal per clause so you never hit endless nitpicking.
-4. **Clear the Board, Export Your Patch:** Seal every open loophole (`0 / 3`, `$0.00` quantified exposure, `0` uncapped traps) and export a clean **Pre-Sign Redline Patch (`.md`)** prefixed with the educational disclaimer.
+1. **Upload Any Real Contract PDF (or Paste Text):** Pure-JS **`pdfjs-dist`** extraction pulls **all clauses** from your PDF (`1.`, `§`, `Section`, `Article`, or `P-N` fallback — up to `40` clauses, never hardcoded to 3) and opens a structured **`Original`** document tab highlighting **Serious** clauses in coral so nothing gets overlooked.
+2. **The Adversary Strikes First:** An isolated Landlord, Client, or Vendor agent targets your highest-leverage open loophole (`§14.2` pulls `$850.00` out of a `$2,000.00` deposit for a Dec 24 emergency repair).
+3. **Apply a Fix → Live Pivot + `Updated · N` Browser Tab:** Click **Apply fix** on a structured counter-redline from **Advocate** (your isolated defender agent). Sealing `§14.2` locks it deterministically, updates the second browser-style **`Updated · N`** tab live with inline old-vs-new diffs stage by stage, and sends only the *remaining* `OPEN` clauses back to **Adversary** — forcing a live pivot across chained clauses (`§14.2 ──▶ §19.4` *uncapped legal fees* `──▶ §22` *60-day auto-renewal*).
+4. **Your Custom Phrasing Gets Stress-Tested Directly:** Type your own plain-English edit (*"Landlord handles emergency repairs fairly."*), and **Adversary** inspects your wording inside `<proposed_redline>` and exploits concrete flaws (`UNCAPPED_COST`, `MISSING_DEADLINE`, `UNILATERAL_VETO`, or `COLLATERAL_CLAUSE_§19.4`) with verbatim quotes — capped at 1 rebuttal per clause so you never hit endless nitpicking.
+5. **Clear the Board, Export Your Patch:** Seal every open loophole (`0` open, `$0.00` quantified exposure, `0` uncapped traps) and download a clean **Pre-Sign Redline Patch (`.md`)** prefixed with the educational disclaimer.
 
 ## How it works
 
 ClauseQuest runs natively on **OpenClaw `2026.11.7`**, **Requesty**, and Node's built-in **`node:sqlite`** (`<= 2` runtime units; zero React SPA, zero Docker, zero native C++ addons):
 
 ```text
-[Apartment Lease ($2,000) | Freelance MSA ($3,500) | SaaS Vendor ($5,000) | Raw Paste]
+[Apartment Lease ($2,000) | Freelance MSA ($3,500) | SaaS Vendor ($5,000) | PDF / Raw Paste]
    │
    ▼
-[Deterministic ClauseEngine (src/core/clause-engine.ts + decimal.js)]
-   ├─ Parses §/Section/Article (or P-1/P-2 fallback) + cross-clause chain links
+[Pure-JS PDF Extractor (src/core/pdf-extract.ts + pdfjs-dist) + ClauseEngine (decimal.js)]
+   ├─ Extracts selectable PDF text (8 MB / 40-page cap, fails closed on scanned PDFs)
+   ├─ Parses §/Section/Article/numbered clauses (up to 40, or P-1/P-2 fallback) + severity tags
    ├─ Wraps untrusted text in <untrusted_contract_text> + flags INJECTION_ATTEMPT_DETECTED
    └─ Tracks Quantified ($ Decimal) separately from ⚠ UNCAPPED traps (zero LLM math)
    │
@@ -40,7 +42,7 @@ ClauseQuest runs natively on **OpenClaw `2026.11.7`**, **Requesty**, and Node's 
    ├─ clausequest-isolation-gate trusted tool policy + 5 typed TypeBox tools
    ├─ Fail-closed message_sending { cancel: true } citation / $ / negation rail
    ├─ Adaptive pivot loop + 1-rebuttal custom-redline audit
-   └─ /plugins/clausequest Warboard (auth: "gateway") + .md patch export
+   └─ /plugins/clausequest Material 3 Duel + Original / Updated · N Browser-Tab Viewer + .md Export
 ```
 
 ### Measured 10-Case Compound Loophole Benchmark (Live Requesty, `$0.00` Free Tier)
@@ -81,7 +83,7 @@ ClauseQuest turns static contract review into an **adaptive multi-agent simulati
 
 - **GitHub Repository:** https://github.com/sagarrathi16/clausequest
 - **Installable Skill (`openclaw skills check`):** `skills/clausequest-boss/SKILL.md`
-- **Tests Verified:** `npm test` (`8/8` pass), clean-room clone with `REQUESTY_API_KEY` unset (`npm install` 5 packages in 12s, `build` + `test` exit `0`), Playwright headless Chromium QA (`9/9` pass, `0` console/page errors, `0` mobile overflow).
+- **Tests Verified:** `npm test` (`9/9` pass, including real 6-clause PDF extraction + `/api/upload-pdf` + full multi-line body checks), clean-room clone with `REQUESTY_API_KEY` unset (`build` + `test` exit `0`), Playwright headless Chromium QA (`0` console/page errors, `0` mobile overflow, `Original`/`Updated` PDF tab diff verified).
 
 ## Agent Session
 
@@ -92,7 +94,7 @@ ClauseQuest turns static contract review into an **adaptive multi-agent simulati
 ## Disclosures
 
 - **Model Provider:** Live runs call **Requesty** (`https://router.requesty.ai/v1/`) via `requesty/requesty-free` (`$0/1M` managed pool: `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `nvidia/nemotron-3.5-lightning-30b-a3b`, `google/gemma-4-31b-it`). Keyless preview runs locally in `OFFLINE REPLAY MODE`.
-- **Third-Party Libraries:** **OpenClaw `2026.11.7`**, **`decimal.js`** (MIT), **`typebox`** `^1.4.2` (MIT), TypeScript (Apache-2.0), and Node.js built-in `node:sqlite`.
+- **Third-Party Libraries:** **OpenClaw `2026.11.7`**, **`pdfjs-dist`** (Apache-2.0, pure-JS PDF extraction), **`decimal.js`** (MIT), **`typebox`** `^1.4.2` (MIT), TypeScript (Apache-2.0), and Node.js built-in `node:sqlite`.
 - **Pre-Existing Work & AI Tools:** Created fresh for OpenClaw Challenge: Round 2 (`>= Dec 16, 2026 12:00 PM PST`). Built with AI coding assistance (Google Antigravity). All 10 benchmark contracts and 3 built-in interactive agreements are labeled `documented_synthetic_trap` in `fixtures/manifest.json`.
 - **Paid Services:** Zero required paid subscriptions (`$0.00` spent on Requesty free tier).
 - **Legal Scope:** *Educational contract-clause simulation only — not legal advice.*

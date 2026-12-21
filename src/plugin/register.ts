@@ -33,6 +33,7 @@ import {
   validateCustomRedlineAudit,
   verifyAdversaryMessage,
 } from "../core/clause-engine.ts";
+import { extractTextFromPdfBytes } from "../core/pdf-extract.ts";
 import { ClauseStore } from "../core/store.ts";
 import { renderWarboardHtml } from "../ui/warboard.ts";
 
@@ -779,6 +780,48 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
           return true;
         }
         sendJson(res, 200, snapshot);
+        return true;
+      }
+
+      if (req.method === "POST" && subPath === "/api/upload-pdf") {
+        // Allow up to 12 MB JSON payload for an 8 MB binary PDF encoded as base64.
+        const body = JSON.parse(await readHttpBody(req, 12 * 1024 * 1024)) as {
+          fileName?: string;
+          base64Data?: string;
+          title?: string;
+          persona?: "Landlord" | "Client" | "Vendor" | "Counterparty";
+          stakeCents?: number;
+        };
+        if (!body.base64Data || typeof body.base64Data !== "string") {
+          sendJson(res, 400, { error: "Missing PDF file data (base64Data)." });
+          return true;
+        }
+        const cleanedBase64 = body.base64Data.replace(/^data:application\/pdf;base64,/i, "");
+        const pdfBytes = new Uint8Array(Buffer.from(cleanedBase64, "base64"));
+        const extracted = await extractTextFromPdfBytes(pdfBytes);
+        const defaultTitle = (body.fileName ?? "Uploaded Contract.pdf")
+          .replace(/\.pdf$/i, "")
+          .replace(/[_-]+/g, " ")
+          .trim() || "Uploaded Contract";
+        const snapshot = await service.startGame({
+          rawText: extracted.text,
+          title: body.title?.trim() || defaultTitle,
+          persona: body.persona,
+          stakeCents: body.stakeCents,
+        });
+        sendJson(res, 200, {
+          ...snapshot,
+          extraction: {
+            fileName: body.fileName ?? "contract.pdf",
+            pageCount: extracted.pageCount,
+            charCount: extracted.charCount,
+            truncatedPages: extracted.truncatedPages,
+            totalClauses: snapshot.clauses.length,
+            seriousCount: snapshot.risk.seriousCount,
+            watchCount: snapshot.risk.watchCount,
+            lowCount: snapshot.risk.lowCount,
+          },
+        });
         return true;
       }
 

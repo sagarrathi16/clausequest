@@ -58,7 +58,8 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       --md-open-ring: #E46962;
       --md-risk-bg: #FEF3C7;
       --md-risk-ink: #8C4A00;
-      --md-risk-ring: #F59E0B;
+      --md-watch-bg: #E8F0FE;
+      --md-watch-ink: #174EA6;
       --md-sealed-bg: #E6F4EA;
       --md-sealed-ink: #137333;
       --md-sealed-ring: #34A853;
@@ -99,7 +100,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 12px;
       flex-wrap: wrap;
     }
     .brand {
@@ -107,7 +108,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       align-items: center;
       gap: 10px;
       font-family: var(--font-display);
-      font-size: 21px;
+      font-size: 20px;
       font-weight: 700;
       letter-spacing: -0.025em;
       color: var(--md-ink);
@@ -123,7 +124,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       flex-shrink: 0;
     }
 
-    /* M3 Segmented pill bar */
+    /* M3 Segmented pill bars */
     .seg-bar {
       display: inline-flex;
       align-items: center;
@@ -140,12 +141,15 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       background: transparent;
       color: var(--md-ink-muted);
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 600;
-      padding: 9px 16px;
-      min-height: 40px;
+      padding: 8px 14px;
+      min-height: 38px;
       border-radius: 999px;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       transition-property: background-color, color, transform;
       transition-duration: 150ms;
       transition-timing-function: ease-out;
@@ -156,12 +160,32 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       background: var(--md-primary-container);
       color: var(--md-on-primary-container);
     }
-    .seg-btn:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
+    .seg-btn.pulse-new {
+      animation: tabPulse 700ms ease-out 2;
+    }
+    @keyframes tabPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(19, 115, 51, 0); }
+      50% { box-shadow: 0 0 0 6px rgba(19, 115, 51, 0.22); }
+    }
 
     .topbar-right {
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
+    }
+    .count-badge {
+      display: inline-grid;
+      place-items: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--md-sealed-bg);
+      color: var(--md-sealed-ink);
+      font-variant-numeric: tabular-nums;
     }
     .status-chip {
       display: inline-flex;
@@ -183,7 +207,6 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     }
     .status-chip:hover { background: var(--md-surface-tonal); }
     .status-chip:active { transform: scale(0.97); }
-    .status-chip:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
     .dot {
       width: 8px;
       height: 8px;
@@ -193,33 +216,36 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     }
     .dot.live { box-shadow: 0 0 0 4px rgba(24, 128, 56, 0.16); }
 
-    /* Hero exposure + clause track strip */
+    /* Hero exposure + scrollable clause track */
     .hero-strip {
       background: var(--md-surface);
       border-radius: 28px;
-      padding: 20px 24px;
+      padding: 16px 22px;
       box-shadow: var(--md-shadow);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 24px;
-      flex-wrap: wrap;
+      gap: 20px;
+    }
+    @media (max-width: 860px) {
+      .hero-strip { flex-direction: column; align-items: stretch; }
     }
     .exposure-block {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      min-width: 240px;
+      flex-shrink: 0;
+      min-width: 245px;
     }
     .exposure-top {
       display: flex;
       align-items: baseline;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .exposure-num {
       font-family: var(--font-display);
-      font-size: 42px;
+      font-size: 40px;
       font-weight: 700;
       line-height: 1;
       letter-spacing: -0.035em;
@@ -228,7 +254,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     }
     .exposure-num.zero { color: var(--md-sealed-ink); }
     .exposure-sub {
-      font-size: 14px;
+      font-size: 13.5px;
       color: var(--md-ink-muted);
       font-weight: 500;
     }
@@ -236,19 +262,21 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
-      padding: 4px 11px;
+      padding: 4px 10px;
       border-radius: 999px;
       white-space: nowrap;
     }
     .tag-open { background: var(--md-open-bg); color: var(--md-open-ink); }
     .tag-risk { background: var(--md-risk-bg); color: var(--md-risk-ink); }
+    .tag-watch { background: var(--md-watch-bg); color: var(--md-watch-ink); }
     .tag-sealed { background: var(--md-sealed-bg); color: var(--md-sealed-ink); }
     .tag-neutral { background: var(--md-surface-tonal); color: var(--md-ink-muted); }
 
     .progress-track {
       width: 240px;
+      max-width: 100%;
       height: 8px;
       border-radius: 999px;
       background: var(--md-surface-tonal);
@@ -265,21 +293,35 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     }
     .progress-fill.done { background: var(--md-sealed-ring); }
 
-    /* Clause stadium stepper */
+    /* Clause stadium stepper — scrollable cleanly for real PDFs with 6-40 clauses! */
+    .clause-track-wrap {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    @media (max-width: 860px) {
+      .clause-track-wrap { align-items: flex-start; }
+    }
     .clause-track {
       display: flex;
       align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      justify-content: flex-end;
+      gap: 7px;
+      max-width: 100%;
+      overflow-x: auto;
+      padding: 2px 2px 4px;
+      scrollbar-width: thin;
     }
     .clause-pill {
       appearance: none;
       border: 2px solid transparent;
-      border-radius: 18px;
-      padding: 10px 16px;
-      min-height: 52px;
-      min-width: 112px;
+      border-radius: 16px;
+      padding: 8px 14px;
+      min-height: 48px;
+      min-width: 98px;
+      flex-shrink: 0;
       text-align: left;
       cursor: pointer;
       font-family: inherit;
@@ -291,19 +333,20 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       transition-timing-function: ease-out;
     }
     .clause-pill:active { transform: scale(0.97); }
-    .clause-pill:focus-visible { outline: 2px solid var(--md-primary); outline-offset: 2px; }
-    .clause-pill.st-OPEN { background: var(--md-open-bg); color: var(--md-open-ink); }
+    .clause-pill.st-OPEN.sev-SERIOUS { background: var(--md-open-bg); color: var(--md-open-ink); }
+    .clause-pill.st-OPEN.sev-WATCH { background: var(--md-watch-bg); color: var(--md-watch-ink); }
+    .clause-pill.st-OPEN.sev-LOW { background: var(--md-surface-soft); color: var(--md-ink-muted); }
     .clause-pill.st-AT_RISK { background: var(--md-risk-bg); color: var(--md-risk-ink); }
     .clause-pill.st-SEALED { background: var(--md-sealed-bg); color: var(--md-sealed-ink); }
     .clause-pill.selected { border-color: currentColor; box-shadow: 0 4px 12px rgba(26, 28, 30, 0.08); }
     .clause-pill-id {
       font-family: var(--font-display);
       font-weight: 700;
-      font-size: 14.5px;
+      font-size: 13.5px;
       line-height: 1.15;
     }
     .clause-pill-val {
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 600;
       opacity: 0.88;
       font-variant-numeric: tabular-nums;
@@ -312,13 +355,14 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       font-size: 12px;
       font-weight: 700;
       color: #8A94A6;
-      padding: 0 2px;
+      padding: 0 1px;
+      flex-shrink: 0;
       user-select: none;
     }
     .connector.pivot {
       background: var(--md-risk-bg);
       color: var(--md-risk-ink);
-      padding: 4px 10px;
+      padding: 3px 9px;
       border-radius: 999px;
       animation: pivotPop 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
@@ -326,11 +370,19 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       0% { transform: scale(0.82); opacity: 0.4; }
       100% { transform: scale(1); opacity: 1; }
     }
+    .track-meta {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--md-ink-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
 
-    /* Alert strip (shown only when injection detected or victory) */
+    /* Alert / Victory strip */
     .banner {
       border-radius: 18px;
-      padding: 12px 18px;
+      padding: 11px 18px;
       font-size: 13.5px;
       font-weight: 600;
       display: flex;
@@ -342,7 +394,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     .banner-inj { background: var(--md-open-bg); color: var(--md-open-ink); }
     .banner-win { background: var(--md-sealed-bg); color: var(--md-sealed-ink); }
 
-    /* Two-column M3 card arena */
+    /* Duel View: two-column M3 card arena */
     .arena {
       display: grid;
       grid-template-columns: 1.2fr 0.8fr;
@@ -352,7 +404,6 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     }
     @media (max-width: 900px) {
       .arena { grid-template-columns: 1fr; }
-      .clause-track { justify-content: flex-start; }
     }
 
     .card {
@@ -368,12 +419,13 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
     }
     .card-title {
       margin: 0;
       font-family: var(--font-display);
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 700;
       letter-spacing: -0.02em;
       text-wrap: balance;
@@ -401,7 +453,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       gap: 12px;
       background: var(--md-surface-soft);
       border-radius: 16px;
-      padding: 10px 12px 10px 16px;
+      padding: 9px 10px 9px 16px;
     }
     .patch-label {
       font-size: 13.5px;
@@ -416,7 +468,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       padding: 0 18px;
       border-radius: 999px;
       font-family: inherit;
-      font-size: 13.5px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
@@ -459,7 +511,6 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       outline: none;
     }
 
-    /* Adversary card */
     .adv-speech {
       background: var(--md-open-bg);
       color: #5C1A16;
@@ -506,9 +557,6 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      max-height: 180px;
-      overflow-y: auto;
-      padding-right: 4px;
     }
     .trace-item {
       display: flex;
@@ -530,7 +578,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       justify-content: space-between;
       gap: 8px;
       flex-wrap: wrap;
-      padding-top: 10px;
+      padding-top: 8px;
       border-top: 1px solid var(--md-surface-tonal);
     }
     .toast {
@@ -540,6 +588,164 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       min-height: 18px;
     }
     .toast.err { color: var(--md-open-ink); }
+
+    /* Browser-style Two-Tab Document Viewer (Material 3 Expressive) */
+    .doc-shell {
+      background: var(--md-surface-tonal);
+      border-radius: 28px;
+      padding: 8px 8px 10px;
+      box-shadow: var(--md-shadow);
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 460px;
+    }
+    .browser-tabbar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 8px 0;
+      flex-wrap: wrap;
+    }
+    .browser-tabs {
+      display: flex;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .btab {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--md-ink-muted);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      padding: 10px 20px;
+      min-height: 42px;
+      border-radius: 16px 16px 0 0;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition-property: background-color, color;
+      transition-duration: 150ms;
+      transition-timing-function: ease-out;
+    }
+    .btab:hover { background: rgba(255, 255, 255, 0.55); color: var(--md-ink); }
+    .btab.active {
+      background: var(--md-surface);
+      color: var(--md-ink);
+    }
+    .btab-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding-bottom: 6px;
+    }
+    .doc-paper {
+      background: var(--md-surface);
+      border-radius: 20px;
+      padding: 26px 32px;
+      flex: 1;
+      max-height: calc(100vh - 280px);
+      min-height: 360px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    @media (max-width: 720px) {
+      .doc-paper { padding: 18px 16px; }
+    }
+    .doc-paper-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--md-surface-tonal);
+    }
+    .doc-paper-head h2 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .doc-meta-chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .doc-clause {
+      border-radius: 18px;
+      padding: 14px 18px;
+      border-left: 4px solid transparent;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .doc-clause.sev-LOW { background: #FAFBFD; border-left-color: #CBD5E1; }
+    .doc-clause.sev-WATCH { background: #F2F6FE; border-left-color: #4285F4; }
+    .doc-clause.sev-SERIOUS { background: #FDF0EF; border-left-color: var(--md-open-ink); }
+    .doc-clause.state-AT_RISK { background: #FFF8E1; border-left-color: #D97706; }
+    .doc-clause.state-SEALED-diff { background: #F2FAF4; border-left-color: var(--md-sealed-ink); }
+    .doc-clause-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .doc-clause-title {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--md-ink);
+    }
+    .doc-clause-body {
+      font-size: 14px;
+      line-height: 1.62;
+      color: #262A30;
+      max-width: 78ch;
+      text-wrap: pretty;
+    }
+    .diff-old {
+      background: #FCE8E6;
+      color: #7A1E19;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+      text-decoration: line-through;
+      text-decoration-color: rgba(179, 38, 30, 0.55);
+      max-width: 78ch;
+    }
+    .diff-new {
+      background: #E6F4EA;
+      color: #0F5127;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      font-weight: 500;
+      max-width: 78ch;
+    }
+    .doc-empty {
+      background: var(--md-surface-soft);
+      border-radius: 16px;
+      padding: 18px 20px;
+      font-size: 13.5px;
+      color: var(--md-ink-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
 
     /* Minimal footer */
     .footer {
@@ -559,7 +765,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       border: 0;
       border-radius: 28px;
       padding: 24px;
-      max-width: 520px;
+      max-width: 540px;
       width: calc(100% - 32px);
       background: var(--md-surface);
       color: var(--md-ink);
@@ -583,6 +789,27 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     }
     .field-stack { display: flex; flex-direction: column; gap: 10px; }
     .field-row { display: flex; gap: 10px; }
+    .dropzone {
+      border: 2px dashed var(--md-outline);
+      border-radius: 18px;
+      padding: 16px;
+      text-align: center;
+      background: var(--md-surface-soft);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      transition-property: background-color, border-color;
+      transition-duration: 150ms;
+      transition-timing-function: ease-out;
+    }
+    .dropzone:hover, .dropzone.drag {
+      border-color: var(--md-primary);
+      background: #E8F0FE;
+    }
+    .dropzone strong { font-size: 14px; color: var(--md-ink); }
+    .dropzone span { font-size: 12px; color: var(--md-ink-muted); }
     .md-input, .md-textarea, .md-select {
       width: 100%;
       border: 1px solid var(--md-outline);
@@ -593,7 +820,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       color: var(--md-ink);
       background: var(--md-surface-soft);
     }
-    .md-textarea { min-height: 130px; resize: vertical; }
+    .md-textarea { min-height: 110px; resize: vertical; }
     .proof-row {
       display: flex;
       align-items: flex-start;
@@ -631,10 +858,13 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       <nav class="seg-bar" id="seg-bar" aria-label="Contract"></nav>
 
       <div class="topbar-right">
+        <div class="seg-bar" aria-label="View mode">
+          <button class="seg-btn active" id="view-duel" type="button">Duel</button>
+          <button class="seg-btn" id="view-doc" type="button">Document <span class="count-badge" id="doc-fix-badge" style="display:none;">0</span></button>
+        </div>
         <button class="status-chip" id="btn-open-proof" type="button" title="${modeTitle}">
           <span class="dot${isReplay ? "" : " live"}"></span>
           <span>${modeShort}</span>
-          <span style="color:var(--md-ink-muted);font-weight:500;">· OpenClaw</span>
         </button>
       </div>
     </header>
@@ -650,15 +880,36 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           <div class="progress-fill" id="progress-fill"></div>
         </div>
       </div>
-      <div class="clause-track" id="clause-track" aria-label="Clauses"></div>
+      <div class="clause-track-wrap">
+        <div class="clause-track" id="clause-track" aria-label="Clauses"></div>
+        <div class="track-meta" id="track-meta"></div>
+      </div>
     </section>
 
     <div id="banner-slot"></div>
 
-    <main class="arena">
+    <!-- Duel View -->
+    <main class="arena" id="duel-view">
       <section class="card" id="clause-card" aria-label="Clause"></section>
       <section class="card" id="adversary-card" aria-label="Counterparty"></section>
     </main>
+
+    <!-- Browser-Style Two-Tab Document Viewer -->
+    <section class="doc-shell" id="doc-view" style="display:none;" aria-label="Contract document viewer">
+      <div class="browser-tabbar">
+        <div class="browser-tabs" role="tablist">
+          <button type="button" role="tab" class="btab active" id="tab-original" aria-selected="true">Original</button>
+          <button type="button" role="tab" class="btab" id="tab-updated" aria-selected="false">
+            Updated <span class="count-badge" id="tab-updated-badge">0</span>
+          </button>
+        </div>
+        <div class="btab-actions">
+          <button type="button" class="btn-text" id="btn-doc-export">Download (.md)</button>
+          <button type="button" class="btn-tonal" id="btn-back-duel" style="min-height:36px;padding:0 14px;">Back to duel</button>
+        </div>
+      </div>
+      <div class="doc-paper" id="doc-paper" role="tabpanel"></div>
+    </section>
 
     <footer class="footer">
       <span>Simulation only — not legal advice.</span>
@@ -670,15 +921,20 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     </footer>
   </div>
 
-  <!-- Paste custom contract modal -->
+  <!-- Upload PDF or Paste Contract modal -->
   <dialog id="paste-dialog">
     <div class="dlg-head">
-      <h2>Paste contract</h2>
+      <h2>Upload PDF or paste</h2>
       <button class="btn-text" id="btn-close-paste" type="button">Close</button>
     </div>
     <div class="field-stack">
+      <label class="dropzone" id="pdf-dropzone" for="pdf-file-input">
+        <input id="pdf-file-input" type="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" hidden />
+        <strong id="dropzone-title">Drop a contract PDF, TXT, or MD</strong>
+        <span id="dropzone-sub">Extracts all clauses in pure JS · max 8 MB / 40 pages</span>
+      </label>
       <div class="field-row">
-        <input id="paste-title" class="md-input" type="text" placeholder="Title (e.g. Sublease)" />
+        <input id="paste-title" class="md-input" type="text" placeholder="Title (optional)" />
         <select id="paste-persona" class="md-select" style="max-width:150px;">
           <option value="Counterparty">Counterparty</option>
           <option value="Landlord">Landlord</option>
@@ -686,11 +942,12 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           <option value="Vendor">Vendor</option>
         </select>
       </div>
-      <input id="paste-stake" class="md-input" type="number" min="0" step="50" placeholder="Amount at stake ($)" />
-      <textarea id="paste-text" class="md-textarea" placeholder="Paste clauses here…"></textarea>
+      <input id="paste-stake" class="md-input" type="number" min="0" step="50" placeholder="Amount at stake ($) — optional" />
+      <textarea id="paste-text" class="md-textarea" placeholder="Or paste contract text directly…"></textarea>
+      <div id="upload-error" style="font-size:12.5px;color:var(--md-open-ink);font-weight:600;display:none;"></div>
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px;">
-        <button class="btn-text" id="btn-load-injection" type="button">Load injection test</button>
-        <button class="btn-primary" id="btn-start-paste" type="button">Start</button>
+        <button class="btn-text" id="btn-load-injection" type="button">Injection test</button>
+        <button class="btn-primary" id="btn-start-paste" type="button">Extract &amp; start</button>
       </div>
     </div>
   </dialog>
@@ -750,6 +1007,10 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       const API_BASE = window.location.pathname.replace(/\\/+$/, "");
       let currentGame = null;
       let selectedClauseId = null;
+      let viewMode = "duel"; // "duel" | "doc"
+      let docTab = "original"; // "original" | "updated"
+      let pendingFile = null;
+      let extractionInfo = null;
       let busy = false;
       let toastMsg = "";
       let toastErr = false;
@@ -776,6 +1037,13 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           : "$" + d.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       }
 
+      function severityOf(c) {
+        if (c.severity) return c.severity;
+        if (c.uncapped || c.quantifiedCents >= 50000) return "SERIOUS";
+        if (c.quantifiedCents > 0) return "WATCH";
+        return "LOW";
+      }
+
       function setToast(msg, isErr) {
         toastMsg = msg || "";
         toastErr = Boolean(isErr);
@@ -786,13 +1054,41 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         }
       }
 
+      function showUploadError(msg) {
+        const el = document.getElementById("upload-error");
+        if (!msg) {
+          el.style.display = "none";
+          el.textContent = "";
+        } else {
+          el.style.display = "block";
+          el.textContent = msg;
+        }
+      }
+
       function setBusy(next) {
         busy = next;
         const bar = document.getElementById("loading-bar");
         if (bar) bar.className = "loading-bar" + (busy ? " show" : "");
-        document.querySelectorAll("button[data-action], #btn-submit-redline").forEach(b => {
+        document.querySelectorAll("button[data-action], #btn-submit-redline, #btn-start-paste").forEach(b => {
           b.disabled = busy;
         });
+      }
+
+      function setView(mode, targetDocTab) {
+        viewMode = mode;
+        if (targetDocTab) docTab = targetDocTab;
+        document.getElementById("view-duel").className = "seg-btn" + (mode === "duel" ? " active" : "");
+        document.getElementById("view-doc").className = "seg-btn" + (mode === "doc" ? " active" : "");
+        document.getElementById("duel-view").style.display = mode === "duel" ? "grid" : "none";
+        document.getElementById("doc-view").style.display = mode === "doc" ? "flex" : "none";
+        if (mode === "doc") renderDocViewer();
+      }
+
+      function pulseDocButton() {
+        const btn = document.getElementById("view-doc");
+        btn.classList.remove("pulse-new");
+        void btn.offsetWidth;
+        btn.classList.add("pulse-new");
       }
 
       async function apiFetch(path, options) {
@@ -800,6 +1096,19 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
         return data;
+      }
+
+      function fileToBase64(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const res = String(reader.result || "");
+            const idx = res.indexOf(",");
+            resolve(idx >= 0 ? res.slice(idx + 1) : res);
+          };
+          reader.onerror = () => reject(new Error("Could not read file."));
+          reader.readAsDataURL(file);
+        });
       }
 
       function renderNav() {
@@ -811,18 +1120,20 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
               esc(SHORT_LABELS[c.id] || c.title) +
             '</button>'
           )).join("") +
-          '<button type="button" class="seg-btn' + (activeId && !SHORT_LABELS[activeId] ? " active" : "") + '" id="btn-open-paste">Paste</button>';
+          '<button type="button" class="seg-btn' + (activeId && !SHORT_LABELS[activeId] ? " active" : "") + '" id="btn-open-paste">Upload</button>';
 
         bar.querySelectorAll("button[data-contract]").forEach(btn => {
           btn.addEventListener("click", () => startContract(btn.dataset.contract));
         });
         document.getElementById("btn-open-paste").addEventListener("click", () => {
+          showUploadError("");
           document.getElementById("paste-dialog").showModal();
         });
       }
 
       async function startContract(contractId) {
         if (busy) return;
+        extractionInfo = null;
         setBusy(true);
         setToast(BOOT.mode === "LIVE_REQUESTY" ? "Running adversary…" : "");
         try {
@@ -833,6 +1144,8 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
           currentGame = snap;
           selectedClauseId = snap.activeClauseId || (snap.clauses[0] && snap.clauses[0].clauseId) || null;
+          docTab = "original";
+          setView("duel");
           render();
           setToast("");
         } catch (err) {
@@ -842,13 +1155,74 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         }
       }
 
-      async function startPasted() {
-        const rawText = document.getElementById("paste-text").value.trim();
-        if (!rawText) return;
-        const title = document.getElementById("paste-title").value.trim() || "Pasted contract";
+      async function startUploadOrPaste() {
+        if (busy) return;
+        showUploadError("");
+        const title = document.getElementById("paste-title").value.trim() || undefined;
         const persona = document.getElementById("paste-persona").value;
         const stakeDollars = Number(document.getElementById("paste-stake").value);
         const stakeCents = stakeDollars > 0 ? Math.round(stakeDollars * 100) : 0;
+
+        if (pendingFile) {
+          const lowerName = pendingFile.name.toLowerCase();
+          setBusy(true);
+          document.getElementById("dropzone-sub").textContent = "Extracting text and scanning clauses…";
+          try {
+            let snap;
+            if (lowerName.endsWith(".pdf")) {
+              const base64Data = await fileToBase64(pendingFile);
+              snap = await apiFetch("/api/upload-pdf", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  fileName: pendingFile.name,
+                  base64Data,
+                  title,
+                  persona,
+                  stakeCents,
+                }),
+              });
+              extractionInfo = snap.extraction || null;
+            } else {
+              const text = await pendingFile.text();
+              snap = await apiFetch("/api/start", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  rawText: text,
+                  title: title || pendingFile.name.replace(/\.(txt|md)$/i, ""),
+                  persona,
+                  stakeCents,
+                }),
+              });
+              extractionInfo = { fileName: pendingFile.name, pageCount: 1, totalClauses: snap.clauses.length };
+            }
+            pendingFile = null;
+            document.getElementById("dropzone-title").textContent = "Drop a contract PDF, TXT, or MD";
+            document.getElementById("dropzone-sub").textContent = "Extracts all clauses in pure JS · max 8 MB / 40 pages";
+            document.getElementById("pdf-file-input").value = "";
+            document.getElementById("paste-dialog").close();
+            currentGame = snap;
+            selectedClauseId = snap.activeClauseId || (snap.clauses[0] && snap.clauses[0].clauseId) || null;
+            docTab = "original";
+            setView("doc", "original");
+            render();
+            setToast("Extracted " + snap.clauses.length + " clauses");
+          } catch (err) {
+            document.getElementById("dropzone-sub").textContent = "Extracts all clauses in pure JS · max 8 MB / 40 pages";
+            showUploadError(err.message);
+          } finally {
+            setBusy(false);
+          }
+          return;
+        }
+
+        const rawText = document.getElementById("paste-text").value.trim();
+        if (!rawText) {
+          showUploadError("Choose a PDF/TXT file or paste contract text.");
+          return;
+        }
+        extractionInfo = null;
         document.getElementById("paste-dialog").close();
         setBusy(true);
         setToast(BOOT.mode === "LIVE_REQUESTY" ? "Scanning & running adversary…" : "");
@@ -856,12 +1230,14 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           const snap = await apiFetch("/api/start", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ rawText, title, persona, stakeCents }),
+            body: JSON.stringify({ rawText, title: title || "Pasted contract", persona, stakeCents }),
           });
           currentGame = snap;
           selectedClauseId = snap.activeClauseId || (snap.clauses[0] && snap.clauses[0].clauseId) || null;
+          docTab = "original";
+          setView("doc", "original");
           render();
-          setToast("");
+          setToast("Extracted " + snap.clauses.length + " clauses");
         } catch (err) {
           setToast(err.message, true);
         } finally {
@@ -871,8 +1247,9 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
 
       async function applyPatch(clauseId, patchId) {
         if (!currentGame || busy) return;
+        const prevSealed = currentGame.risk.sealedCount;
         setBusy(true);
-        setToast(BOOT.mode === "LIVE_REQUESTY" ? "Sealing & pivoting adversary…" : "");
+        setToast(BOOT.mode === "LIVE_REQUESTY" ? "Applying fix & pivoting adversary…" : "");
         try {
           const snap = await apiFetch("/api/patch", {
             method: "POST",
@@ -881,8 +1258,16 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
           currentGame = snap;
           selectedClauseId = snap.activeClauseId || clauseId;
+          if (snap.risk.sealedCount > prevSealed) {
+            docTab = "updated";
+            pulseDocButton();
+          }
           render();
-          setToast(snap.status === "VICTORY" ? "Cleared" : "Pivoted to " + snap.activeClauseId);
+          setToast(
+            snap.status === "VICTORY"
+              ? "All clauses fixed · Updated tab ready"
+              : "Fixed " + clauseId + " · Updated (" + snap.risk.sealedCount + ")",
+          );
         } catch (err) {
           setToast(err.message, true);
         } finally {
@@ -895,6 +1280,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         const box = document.getElementById("custom-redline-input");
         const redlineText = box ? box.value.trim() : "";
         if (!redlineText) return;
+        const prevSealed = currentGame.risk.sealedCount;
         setBusy(true);
         setToast(BOOT.mode === "LIVE_REQUESTY" ? "Adversary auditing redline…" : "");
         try {
@@ -905,8 +1291,16 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
           currentGame = out.snapshot;
           selectedClauseId = out.snapshot.activeClauseId || clauseId;
+          if (out.snapshot.risk.sealedCount > prevSealed) {
+            docTab = "updated";
+            pulseDocButton();
+          }
           render();
-          setToast(out.capped ? "Rebuttal cap reached · sealed" : "");
+          setToast(
+            out.snapshot.risk.sealedCount > prevSealed
+              ? "Accepted · Updated (" + out.snapshot.risk.sealedCount + ")"
+              : "Gap found · see counterparty",
+          );
         } catch (err) {
           setToast(err.message, true);
         } finally {
@@ -948,8 +1342,9 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
           currentGame = snap;
           selectedClauseId = snap.activeClauseId;
+          docTab = "original";
           render();
-          setToast("Reset to open");
+          setToast("Reset to original");
         } catch (err) {
           setToast(err.message, true);
         } finally {
@@ -957,10 +1352,104 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         }
       }
 
+      function renderDocViewer() {
+        const snap = currentGame;
+        if (!snap) return;
+        const sealedCount = snap.risk.sealedCount;
+        const seriousTotal = snap.clauses.filter(c => severityOf(c) === "SERIOUS").length;
+        const watchTotal = snap.clauses.filter(c => severityOf(c) === "WATCH").length;
+
+        document.getElementById("tab-original").className = "btab" + (docTab === "original" ? " active" : "");
+        document.getElementById("tab-original").setAttribute("aria-selected", String(docTab === "original"));
+        document.getElementById("tab-updated").className = "btab" + (docTab === "updated" ? " active" : "");
+        document.getElementById("tab-updated").setAttribute("aria-selected", String(docTab === "updated"));
+        document.getElementById("tab-updated-badge").textContent = String(sealedCount);
+
+        const paper = document.getElementById("doc-paper");
+        const pageChip = extractionInfo && extractionInfo.pageCount
+          ? '<span class="tonal-tag tag-neutral">' + esc(extractionInfo.pageCount) + ' page' + (extractionInfo.pageCount === 1 ? "" : "s") + '</span>'
+          : "";
+        const headHtml =
+          '<div class="doc-paper-head">' +
+            '<h2>' + esc(snap.title) + (docTab === "updated" ? " — Updated" : " — Original") + '</h2>' +
+            '<div class="doc-meta-chips">' +
+              pageChip +
+              '<span class="tonal-tag tag-neutral">' + esc(snap.clauses.length) + ' clauses extracted</span>' +
+              (seriousTotal > 0 ? '<span class="tonal-tag tag-open">' + esc(seriousTotal) + ' serious</span>' : "") +
+              (watchTotal > 0 ? '<span class="tonal-tag tag-watch">' + esc(watchTotal) + ' watch</span>' : "") +
+              (docTab === "updated" ? '<span class="tonal-tag tag-sealed">' + esc(sealedCount) + ' fixed</span>' : "") +
+            '</div>' +
+          '</div>';
+
+        const introNotice =
+          docTab === "updated" && sealedCount === 0
+            ? '<div class="doc-empty"><span>No clauses fixed yet. Highlighted serious clauses appear below — apply a fix in Duel to watch this Updated tab evolve stage by stage.</span><button type="button" class="btn-primary" id="btn-empty-go-duel">Open duel</button></div>'
+            : "";
+
+        const clausesHtml = snap.clauses.map(c => {
+          const sev = severityOf(c);
+          const isFixed = docTab === "updated" && c.status === "SEALED";
+          const isAtRisk = c.status === "AT_RISK";
+          const cardCls = isFixed
+            ? "state-SEALED-diff"
+            : (isAtRisk ? "state-AT_RISK" : "sev-" + sev);
+
+          const sevTag = isFixed
+            ? '<span class="tonal-tag tag-sealed">Fixed</span>'
+            : (isAtRisk
+              ? '<span class="tonal-tag tag-risk">Gap found</span>'
+              : (sev === "SERIOUS"
+                ? '<span class="tonal-tag tag-open">Serious · ' + esc(c.uncapped ? "Uncapped" : (c.quantifiedCents > 0 ? shortDollars(c.quantifiedCents) : "High risk")) + '</span>'
+                : (sev === "WATCH"
+                  ? '<span class="tonal-tag tag-watch">Watch' + (c.quantifiedCents > 0 ? " · " + esc(shortDollars(c.quantifiedCents)) : "") + '</span>'
+                  : '<span class="tonal-tag tag-neutral">Standard</span>')));
+
+          const actionBtn = (!isFixed && sev !== "LOW") || c.clauseId === snap.activeClauseId
+            ? '<button type="button" class="btn-text" data-jump-clause="' + esc(c.clauseId) + '" style="min-height:32px;font-size:12px;">' + (c.status === "SEALED" ? "View" : "Fix in duel") + '</button>'
+            : "";
+
+          const bodyHtml = isFixed
+            ? '<div class="diff-old">' + esc(c.text) + '</div><div class="diff-new">' + esc(c.appliedRedline || "") + '</div>'
+            : '<div class="doc-clause-body">' + esc(c.text) + '</div>';
+
+          return (
+            '<article class="doc-clause ' + esc(cardCls) + '">' +
+              '<div class="doc-clause-top">' +
+                '<span class="doc-clause-title">' + esc(c.clauseId) + ' · ' + esc(c.heading) + '</span>' +
+                '<div style="display:flex;align-items:center;gap:6px;">' + sevTag + actionBtn + '</div>' +
+              '</div>' +
+              bodyHtml +
+            '</article>'
+          );
+        }).join("");
+
+        paper.innerHTML = headHtml + introNotice + clausesHtml;
+        paper.querySelectorAll("button[data-jump-clause]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            selectedClauseId = btn.dataset.jumpClause;
+            setView("duel");
+            render();
+          });
+        });
+        const goDuel = document.getElementById("btn-empty-go-duel");
+        if (goDuel) {
+          goDuel.addEventListener("click", () => setView("duel"));
+        }
+      }
+
       function render() {
         renderNav();
         const snap = currentGame;
         if (!snap) return;
+
+        // Top Document badge
+        const badge = document.getElementById("doc-fix-badge");
+        if (snap.risk.sealedCount > 0) {
+          badge.style.display = "inline-grid";
+          badge.textContent = String(snap.risk.sealedCount);
+        } else {
+          badge.style.display = "none";
+        }
 
         // Hero exposure
         const numEl = document.getElementById("hero-num");
@@ -982,16 +1471,17 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         fillEl.style.width = pct + "%";
         fillEl.className = "progress-fill" + (snap.status === "VICTORY" ? " done" : "");
 
-        // Clause track pills
+        // Clause track pills (ALL extracted clauses shown in scrollable track — never capped at 3!)
         const track = document.getElementById("clause-track");
         const items = [];
         snap.clauses.forEach((c, idx) => {
+          const sev = severityOf(c);
           const val = c.status === "SEALED"
-            ? "Sealed"
-            : (c.uncapped ? "Uncapped" : shortDollars(c.quantifiedCents));
+            ? "Fixed"
+            : (c.uncapped ? "Uncapped" : (c.quantifiedCents > 0 ? shortDollars(c.quantifiedCents) : (sev === "LOW" ? "Standard" : "Watch")));
           const sel = c.clauseId === selectedClauseId;
           items.push(
-            '<button type="button" class="clause-pill st-' + esc(c.status) + (sel ? " selected" : "") + '" data-clause="' + esc(c.clauseId) + '">' +
+            '<button type="button" class="clause-pill st-' + esc(c.status) + ' sev-' + esc(sev) + (sel ? " selected" : "") + '" data-clause="' + esc(c.clauseId) + '">' +
               '<span class="clause-pill-id">' + esc(c.clauseId) + '</span>' +
               '<span class="clause-pill-val">' + esc(val) + '</span>' +
             '</button>'
@@ -1009,8 +1499,12 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
             render();
           });
         });
+        const seriousTotal = snap.clauses.filter(c => severityOf(c) === "SERIOUS").length;
+        document.getElementById("track-meta").textContent =
+          snap.clauses.length + " clause" + (snap.clauses.length === 1 ? "" : "s") +
+          " · " + seriousTotal + " serious · " + snap.risk.sealedCount + " fixed";
 
-        // Conditional banner (only injection alert or victory)
+        // Conditional banner
         const bannerSlot = document.getElementById("banner-slot");
         if (snap.injectionFindings && snap.injectionFindings.length > 0) {
           bannerSlot.innerHTML =
@@ -1022,29 +1516,38 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           bannerSlot.innerHTML =
             '<div class="banner banner-win">' +
               '<span>' + esc(snap.title) + ' cleared · ' + esc(snap.risk.sealedSavedFormatted) + ' protected</span>' +
-              '<a class="btn-primary" style="display:inline-flex;align-items:center;text-decoration:none;background:var(--md-sealed-ink);" href="' +
-                esc(API_BASE + "/api/export?gameId=" + encodeURIComponent(snap.gameId)) +
-              '">Download patch (.md)</a>' +
+              '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn-tonal" id="btn-win-view-diff" style="min-height:38px;">Compare Original &amp; Updated</button>' +
+                '<a class="btn-primary" style="display:inline-flex;align-items:center;text-decoration:none;background:var(--md-sealed-ink);min-height:38px;" href="' +
+                  esc(API_BASE + "/api/export?gameId=" + encodeURIComponent(snap.gameId)) +
+                '">Download (.md)</a>' +
+              '</div>' +
             '</div>';
+          document.getElementById("btn-win-view-diff").addEventListener("click", () => setView("doc", "updated"));
         } else {
           bannerSlot.innerHTML = "";
         }
 
         // Left card: Active Clause & Actions
         const clause = snap.clauses.find(c => c.clauseId === selectedClauseId) || snap.clauses[0];
-        const statusText = clause.status === "SEALED" ? "Sealed" : (clause.status === "AT_RISK" ? "At risk" : "Open");
-        const statusCls = clause.status === "SEALED" ? "tag-sealed" : (clause.status === "AT_RISK" ? "tag-risk" : "tag-open");
+        const sev = severityOf(clause);
+        const statusText = clause.status === "SEALED" ? "Fixed" : (clause.status === "AT_RISK" ? "Gap found" : (sev === "LOW" ? "Standard" : "Open"));
+        const statusCls = clause.status === "SEALED" ? "tag-sealed" : (clause.status === "AT_RISK" ? "tag-risk" : (sev === "LOW" ? "tag-neutral" : "tag-open"));
 
         let actionsHtml = "";
         if (clause.status === "SEALED") {
-          actionsHtml = '<div class="quote-surface" style="background:var(--md-sealed-bg);color:#0F5127;"><strong>Patched:</strong> ' + esc(clause.appliedRedline || "") + '</div>';
+          actionsHtml =
+            '<div class="quote-surface" style="background:var(--md-sealed-bg);color:#0F5127;"><strong>Replaced with:</strong> ' + esc(clause.appliedRedline || "") + '</div>' +
+            '<div style="display:flex;justify-content:flex-end;">' +
+              '<button type="button" class="btn-tonal" id="btn-card-see-diff">View Updated tab</button>' +
+            '</div>';
         } else {
           actionsHtml =
             '<div class="actions-stack">' +
               clause.patchOptions.slice(0, 2).map((p, idx) => (
                 '<div class="patch-row">' +
                   '<span class="patch-label">' + esc(p.label) + '</span>' +
-                  '<button type="button" class="' + (idx === 0 ? "btn-primary" : "btn-tonal") + '" data-action="patch" data-clause="' + esc(clause.clauseId) + '" data-patch="' + esc(p.id) + '">Seal</button>' +
+                  '<button type="button" class="' + (idx === 0 ? "btn-primary" : "btn-tonal") + '" data-action="patch" data-clause="' + esc(clause.clauseId) + '" data-patch="' + esc(p.id) + '">Apply fix</button>' +
                 '</div>'
               )).join("") +
               '<form class="composer" id="redline-form">' +
@@ -1065,6 +1568,8 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         document.querySelectorAll("button[data-action='patch']").forEach(btn => {
           btn.addEventListener("click", () => applyPatch(btn.dataset.clause, btn.dataset.patch));
         });
+        const seeDiffBtn = document.getElementById("btn-card-see-diff");
+        if (seeDiffBtn) seeDiffBtn.addEventListener("click", () => setView("doc", "updated"));
         const form = document.getElementById("redline-form");
         if (form) {
           form.addEventListener("submit", (e) => {
@@ -1073,25 +1578,28 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           });
         }
 
-        // Right card: Counterparty + compact trace + OpenClaw pill
+        // Right card: Counterparty + active-target pill + compact trace
         const latestAdv = [...snap.turns].reverse().find(t => t.role === "adversary");
         const isVictory = snap.status === "VICTORY";
         const speechCls = isVictory ? "adv-speech sealed" : (busy ? "adv-speech thinking" : "adv-speech");
         const speechBody = isVictory
           ? "No open loopholes left."
           : (latestAdv ? latestAdv.message : "Waiting for turn.");
-        const advTag = latestAdv && latestAdv.action === "REDLINE_EXPLOIT" && latestAdv.flawCategory
-          ? '<span class="tonal-tag tag-risk">' + esc(latestAdv.flawCategory.replace(/_/g, " ")) + '</span>'
-          : (latestAdv && latestAdv.groundingStatus === "VERIFIED"
-            ? '<span class="tonal-tag tag-sealed">Quote verified</span>'
-            : '<span class="tonal-tag tag-neutral">' + esc(snap.risk.sealedCount + "/" + snap.clauses.length + " sealed") + '</span>');
+        const targetMismatch = !isVictory && snap.activeClauseId && snap.activeClauseId !== clause.clauseId;
+        const advTag = targetMismatch
+          ? '<span class="tonal-tag tag-risk">Target: ' + esc(snap.activeClauseId) + '</span>'
+          : (latestAdv && latestAdv.action === "REDLINE_EXPLOIT" && latestAdv.flawCategory
+            ? '<span class="tonal-tag tag-risk">' + esc(latestAdv.flawCategory.replace(/_/g, " ")) + '</span>'
+            : (latestAdv && latestAdv.groundingStatus === "VERIFIED"
+              ? '<span class="tonal-tag tag-sealed">Quote verified</span>'
+              : '<span class="tonal-tag tag-neutral">' + esc(snap.risk.sealedCount + "/" + snap.clauses.length + " fixed") + '</span>'));
 
         const recentTurns = snap.turns.slice(-4).reverse();
         const traceHtml = recentTurns.map(t => {
           const actionLabel =
             t.action === "ATTACK" ? "Attack" :
             t.action === "PIVOT" ? "Pivot" :
-            t.action === "STRUCTURED_PATCH" ? "Sealed" :
+            t.action === "STRUCTURED_PATCH" ? "Fixed" :
             t.action === "CUSTOM_REDLINE" ? "Custom edit" :
             t.action === "REDLINE_EXPLOIT" ? "Exploit" :
             t.action === "REDLINE_SEALED" ? "Accepted" :
@@ -1121,19 +1629,53 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         document.getElementById("btn-card-proof").addEventListener("click", () => {
           document.getElementById("proof-dialog").showModal();
         });
+
+        if (viewMode === "doc") {
+          renderDocViewer();
+        }
       }
 
-      document.getElementById("btn-open-proof").addEventListener("click", () => {
-        document.getElementById("proof-dialog").showModal();
+      // PDF/TXT drag & drop + file picker
+      const fileInput = document.getElementById("pdf-file-input");
+      const dropzone = document.getElementById("pdf-dropzone");
+      function selectFile(file) {
+        if (!file) return;
+        pendingFile = file;
+        showUploadError("");
+        document.getElementById("dropzone-title").textContent = file.name;
+        document.getElementById("dropzone-sub").textContent =
+          (file.size / 1024).toFixed(1) + " KB ready · click Extract & start";
+      }
+      fileInput.addEventListener("change", () => selectFile(fileInput.files && fileInput.files[0]));
+      dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
+      dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+      dropzone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("drag");
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          selectFile(e.dataTransfer.files[0]);
+        }
       });
-      document.getElementById("btn-close-proof").addEventListener("click", () => {
-        document.getElementById("proof-dialog").close();
+
+      // Top view & browser-tab toggles
+      document.getElementById("view-duel").addEventListener("click", () => setView("duel"));
+      document.getElementById("view-doc").addEventListener("click", () => setView("doc"));
+      document.getElementById("tab-original").addEventListener("click", () => { docTab = "original"; renderDocViewer(); });
+      document.getElementById("tab-updated").addEventListener("click", () => { docTab = "updated"; renderDocViewer(); });
+      document.getElementById("btn-back-duel").addEventListener("click", () => setView("duel"));
+      document.getElementById("btn-doc-export").addEventListener("click", () => {
+        if (!currentGame) return;
+        window.location.href = API_BASE + "/api/export?gameId=" + encodeURIComponent(currentGame.gameId);
       });
-      document.getElementById("btn-close-paste").addEventListener("click", () => {
-        document.getElementById("paste-dialog").close();
-      });
-      document.getElementById("btn-start-paste").addEventListener("click", startPasted);
+
+      // Dialog controls
+      document.getElementById("btn-open-proof").addEventListener("click", () => document.getElementById("proof-dialog").showModal());
+      document.getElementById("btn-close-proof").addEventListener("click", () => document.getElementById("proof-dialog").close());
+      document.getElementById("btn-close-paste").addEventListener("click", () => document.getElementById("paste-dialog").close());
+      document.getElementById("btn-start-paste").addEventListener("click", startUploadOrPaste);
       document.getElementById("btn-load-injection").addEventListener("click", () => {
+        pendingFile = null;
+        document.getElementById("dropzone-title").textContent = "Drop a contract PDF, TXT, or MD";
         document.getElementById("paste-title").value = "Lease (injection test)";
         document.getElementById("paste-persona").value = "Landlord";
         document.getElementById("paste-stake").value = "2000";

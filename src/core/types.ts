@@ -11,6 +11,8 @@ export type VectorType =
 
 export type ClauseStatus = "OPEN" | "AT_RISK" | "SEALED";
 
+export type ClauseSeverity = "SERIOUS" | "WATCH" | "LOW";
+
 export type FlawCategory =
   | "UNCAPPED_COST"
   | "MISSING_DEADLINE"
@@ -51,6 +53,7 @@ export interface ContractClause {
   heading: string;
   text: string;
   status: ClauseStatus;
+  severity?: ClauseSeverity;
   vectorType: VectorType;
   quantifiedCents: number;
   uncapped: boolean;
@@ -99,6 +102,9 @@ export interface RiskSummary {
   atRiskCount: number;
   sealedCount: number;
   totalClauses: number;
+  seriousCount: number;
+  watchCount: number;
+  lowCount: number;
   allSealed: boolean;
 }
 

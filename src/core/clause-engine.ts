@@ -3,6 +3,7 @@ import {
   ALLOWED_FLAW_CATEGORIES,
   UPL_DISCLAIMER,
   isValidFlawCategory,
+  type ClauseSeverity,
   type ClauseStatus,
   type ContractClause,
   type ContractTemplate,
@@ -256,10 +257,52 @@ function buildGenericPatches(clauseId: string, vectorType: VectorType, quantifie
   ];
 }
 
+export function classifyClauseSeverity(
+  clause: Pick<ContractClause, "text" | "vectorType" | "quantifiedCents" | "uncapped">,
+): ClauseSeverity {
+  if (clause.uncapped) return "SERIOUS";
+  if (
+    clause.vectorType === "FEE_SHIFTING" ||
+    clause.vectorType === "INDEMNITY_UNCAPPED" ||
+    clause.vectorType === "AUTO_RENEWAL" ||
+    clause.vectorType === "IP_GRAB" ||
+    clause.vectorType === "DEPOSIT_TRAP" ||
+    clause.vectorType === "PAYMENT_LOCKIN" ||
+    clause.vectorType === "SLA_CARVE_OUT" ||
+    clause.vectorType === "SCOPE_HOLDBACK"
+  ) {
+    return "SERIOUS";
+  }
+  if (clause.quantifiedCents >= 50000) return "SERIOUS";
+  const lower = clause.text.toLowerCase();
+  if (
+    /(?:liquidated\s+damages|penalty|non-?refundable|forfeit|sole\s+discretion|waive(?:s|r)?|arbitration|exclusive\s+license|no\s+cap|unlimited|without\s+notice|personal\s+guarantee|termination\s+for\s+convenience|late\s+fee\s+of\s+\$?\d+)/i.test(
+      lower,
+    )
+  ) {
+    return "SERIOUS";
+  }
+  if (
+    clause.quantifiedCents > 0 ||
+    /(?:written\s+notice|late\s+fee|deposit|deduct|dispute|confidential|revision|warranty|liability|termination|renewal|refund|reimburse|interest\s+rate)/i.test(
+      lower,
+    )
+  ) {
+    return "WATCH";
+  }
+  return "LOW";
+}
+
 function normalizeClauseId(rawHeader: string): string {
-  const secMatch = rawHeader.match(/^(§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+)/i);
+  const secMatch = rawHeader.match(
+    /^(§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+|\d+(?:\.\d+){0,2}[.)](?=\s+[A-Za-z]))/i,
+  );
   if (!secMatch?.[1]) return rawHeader.trim();
-  return secMatch[1].replace(/^§\s+/, "§").replace(/\s+/g, " ").trim();
+  const token = secMatch[1].trim();
+  if (/^\d+(?:\.\d+){0,2}[.)]$/.test(token)) {
+    return `§${token.replace(/[.)]$/, "")}`;
+  }
+  return token.replace(/^§\s+/, "§").replace(/\s+/g, " ").trim();
 }
 
 export function parseContractText(
@@ -277,20 +320,26 @@ export function parseContractText(
     throw new Error("Contract text cannot be empty.");
   }
 
-  // Split by numbered section markers (§, Section, Article) at line starts.
-  const sectionPattern = /^(?=(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+)\b)/gim;
-  const hasExplicitSections = /^(?:§\s*\d+|Section\s+\d+|Article\s+[IVX0-9]+)/im.test(trimmed);
+  // Detect §/Section/Article headings OR classic legal numbered headings ("1. Term", "2.1 Security Deposit").
+  const explicitHeadingRe =
+    /^(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+)\b/im;
+  const numericHeadingRe =
+    /^\d{1,2}(?:\.\d{1,2}){0,2}[.)]\s+[A-Z][^\n]{2,80}$/m;
+  const splitExplicitRe =
+    /^(?=(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+)\b)/gim;
+  const splitNumericRe =
+    /^(?=\d{1,2}(?:\.\d{1,2}){0,2}[.)]\s+[A-Z])/gm;
 
   let rawBlocks: Array<{ clauseId: string; heading: string; text: string }> = [];
-  if (hasExplicitSections) {
+  if (explicitHeadingRe.test(trimmed)) {
     const parts = trimmed
-      .split(sectionPattern)
+      .split(splitExplicitRe)
       .map((s) => s.trim())
       .filter(Boolean);
     rawBlocks = parts.map((part, idx) => {
       const lines = part.split("\n");
       const firstLine = (lines[0] ?? "").trim();
-      const bodyLines = lines.slice(1).join(" ").trim();
+      const bodyLines = lines.slice(1).join(" ").replace(/\s+/g, " ").trim();
       const clauseId = normalizeClauseId(firstLine) || `§${idx + 1}`;
       const remainderHeading = firstLine
         .replace(/^(?:§\s*\d+(?:\.\d+)*|Section\s+\d+(?:\.\d+)*|Article\s+[IVX0-9]+)\s*[:.\-–—]?\s*/i, "")
@@ -301,8 +350,58 @@ export function parseContractText(
       const text = bodyLines || remainderHeading || firstLine;
       return { clauseId, heading, text };
     });
+  } else if (numericHeadingRe.test(trimmed)) {
+    const parts = trimmed
+      .split(splitNumericRe)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    // Drop pure preamble lines before "1. ..." only if tiny; otherwise keep as Preamble.
+    rawBlocks = parts
+      .filter((part) => part.replace(/\s+/g, " ").length >= 18)
+      .map((part, idx) => {
+        const lines = part.split("\n");
+        const firstLine = (lines[0] ?? "").trim();
+        const isNum = /^\d{1,2}(?:\.\d{1,2}){0,2}[.)]\s+[A-Z]/.test(firstLine);
+        if (!isNum) {
+          return {
+            clauseId: `P-${idx + 1}`,
+            heading: "Preamble & Parties",
+            text: part.replace(/\s+/g, " ").trim(),
+          };
+        }
+        const clauseId = normalizeClauseId(firstLine) || `§${idx + 1}`;
+        const afterNum = firstLine
+          .replace(/^\d{1,2}(?:\.\d{1,2}){0,2}[.)]\s+/, "")
+          .trim();
+        const colonIdx = afterNum.indexOf(":");
+        const bodyLines = lines.slice(1).join(" ").replace(/\s+/g, " ").trim();
+        if (!bodyLines && colonIdx > 0 && colonIdx <= 48) {
+          return {
+            clauseId,
+            heading: afterNum.slice(0, colonIdx).trim(),
+            text: afterNum.slice(colonIdx + 1).trim(),
+          };
+        }
+        if (!bodyLines && afterNum.length > 72) {
+          const periodIdx = afterNum.indexOf(".");
+          const heading =
+            periodIdx > 3 && periodIdx <= 56
+              ? afterNum.slice(0, periodIdx).trim()
+              : `Clause ${clauseId}`;
+          const text =
+            periodIdx > 3 && periodIdx <= 56
+              ? afterNum.slice(periodIdx + 1).trim() || afterNum
+              : afterNum;
+          return { clauseId, heading, text };
+        }
+        return {
+          clauseId,
+          heading: bodyLines ? afterNum.replace(/[:.\-–—]+$/, "").trim() || `Clause ${clauseId}` : `Clause ${clauseId}`,
+          text: bodyLines || afterNum,
+        };
+      });
   } else {
-    // Deterministic P-1, P-2, ... paragraph fallback when pasted text omits § markers.
+    // Deterministic P-1, P-2, ... paragraph fallback when pasted text omits section numbers.
     const paragraphs = trimmed
       .split(/\n{2,}/)
       .map((p) => p.replace(/\s+/g, " ").trim())
@@ -317,9 +416,12 @@ export function parseContractText(
     });
   }
 
+  // Keep up to 40 real extracted clauses (never silently capped to 3!).
+  const boundedBlocks = rawBlocks.slice(0, 40);
+
   // Deduplicate identical clause IDs cleanly.
   const seen = new Map<string, number>();
-  const uniqueBlocks = rawBlocks.map((b) => {
+  const uniqueBlocks = boundedBlocks.map((b) => {
     const count = seen.get(b.clauseId) ?? 0;
     seen.set(b.clauseId, count + 1);
     return count === 0 ? b : { ...b, clauseId: `${b.clauseId}-${count + 1}` };
@@ -340,6 +442,12 @@ export function parseContractText(
     const quantifiedCents = uncapped && !/\$\s?\d/.test(b.text)
       ? 0
       : extractLargestDollarCents(b.text, stakeCents);
+    const severity = classifyClauseSeverity({
+      text: b.text,
+      vectorType,
+      quantifiedCents: uncapped && vectorType === "INDEMNITY_UNCAPPED" ? 0 : quantifiedCents,
+      uncapped,
+    });
 
     // Detect explicit cross-clause references or link sequentially to keep adaptive chaining visible.
     const explicitRefs = ids.filter((otherId, otherIdx) => {
@@ -359,6 +467,7 @@ export function parseContractText(
       clauseId: b.clauseId,
       heading: b.heading,
       text: b.text,
+      severity,
       vectorType,
       quantifiedCents: uncapped && vectorType === "INDEMNITY_UNCAPPED" ? 0 : quantifiedCents,
       uncapped,
@@ -377,7 +486,7 @@ export function parseContractText(
     stakeLabel: meta.stakeLabel?.trim() || "Contract Value at Stake",
     stakeCents,
     provenance: "public_real_sample",
-    sourceNote: "User-pasted contract text parsed deterministically with <untrusted_contract_text> isolation.",
+    sourceNote: "User-supplied contract text parsed deterministically with <untrusted_contract_text> isolation.",
     clauses,
   };
 }
@@ -392,8 +501,16 @@ export function computeRiskSummary(
   let openLoopholesCount = 0;
   let atRiskCount = 0;
   let sealedCount = 0;
+  let seriousCount = 0;
+  let watchCount = 0;
+  let lowCount = 0;
 
   for (const c of clauses) {
+    const sev = c.severity ?? classifyClauseSeverity(c);
+    if (sev === "SERIOUS") seriousCount += 1;
+    else if (sev === "WATCH") watchCount += 1;
+    else lowCount += 1;
+
     if (c.status === "SEALED") {
       sealedCount += 1;
       sealedSaved = sealedSaved.plus(c.quantifiedCents);
@@ -433,31 +550,45 @@ export function computeRiskSummary(
     atRiskCount,
     sealedCount,
     totalClauses: clauses.length,
+    seriousCount,
+    watchCount,
+    lowCount,
     allSealed: clauses.length > 0 && openLoopholesCount === 0,
   };
 }
 
 /**
  * Returns ONLY OPEN and AT_RISK clauses — SEALED clauses are excluded from Adversary ammo.
- * When `lastSealedClauseId` is supplied, chained targets (`lastSealed.chainsTo`) sort first
- * so the adaptive pivot follows real cross-clause links (§14.2 -> §19.4 -> §22).
+ * Prioritizes chained targets (`lastSealed.chainsTo`), then SERIOUS/UNCAPPED over LOW boilerplate.
  */
 export function getOpenAttackTargets(
   clauses: ContractClause[],
   lastSealedClauseId?: string | null,
 ): ContractClause[] {
   const open = clauses.filter((c) => c.status !== "SEALED");
+  const sevRank = (c: ContractClause) => {
+    const s = c.severity ?? classifyClauseSeverity(c);
+    return s === "SERIOUS" ? 0 : s === "WATCH" ? 1 : 2;
+  };
   if (!lastSealedClauseId) {
-    return open;
+    // Preserve document order within each severity tier (SERIOUS -> WATCH -> LOW) for Turn 1.
+    return [...open].sort((a, b) => sevRank(a) - sevRank(b));
   }
   const sealedClause = clauses.find((c) => c.clauseId === lastSealedClauseId);
   const chainOrder = new Map<string, number>();
   sealedClause?.chainsTo.forEach((id, idx) => chainOrder.set(id, idx));
 
   return [...open].sort((a, b) => {
-    const aIdx = chainOrder.has(a.clauseId) ? chainOrder.get(a.clauseId)! : Number.MAX_SAFE_INTEGER;
-    const bIdx = chainOrder.has(b.clauseId) ? chainOrder.get(b.clauseId)! : Number.MAX_SAFE_INTEGER;
-    if (aIdx !== bIdx) return aIdx - bIdx;
+    const sr = sevRank(a) - sevRank(b);
+    const aChain = chainOrder.has(a.clauseId) ? chainOrder.get(a.clauseId)! : Number.MAX_SAFE_INTEGER;
+    const bChain = chainOrder.has(b.clauseId) ? chainOrder.get(b.clauseId)! : Number.MAX_SAFE_INTEGER;
+    // Prefer chained SERIOUS/WATCH clauses first; don't jump to harmless LOW boilerplate before real traps.
+    if (aChain !== bChain && Math.min(sr, 0) === 0) {
+      if (aChain !== Number.MAX_SAFE_INTEGER && sevRank(a) <= 1 && (bChain === Number.MAX_SAFE_INTEGER || sevRank(b) > 1)) return -1;
+      if (bChain !== Number.MAX_SAFE_INTEGER && sevRank(b) <= 1 && (aChain === Number.MAX_SAFE_INTEGER || sevRank(a) > 1)) return 1;
+      if (sevRank(a) === sevRank(b)) return aChain - bChain;
+    }
+    if (sr !== 0) return sr;
     return (b.uncapped ? 1 : 0) - (a.uncapped ? 1 : 0);
   });
 }
@@ -711,7 +842,7 @@ export function buildAdversaryAttackPrompt(
     previousRejection?: string | null;
   } = {},
 ): string {
-  const openTargets = getOpenAttackTargets(game.clauses, options.pivotedFromClauseId);
+  const openTargets = getOpenAttackTargets(game.clauses, options.pivotedFromClauseId).slice(0, 10);
   const sealedIds = game.clauses.filter((c) => c.status === "SEALED").map((c) => c.clauseId);
   const targetXml = openTargets
     .map(
