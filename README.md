@@ -2,6 +2,8 @@
 
 > **Educational Simulation Notice:** *ClauseQuest is an educational contract-clause simulation only — not legal advice.*
 
+![ClauseQuest Live Boss Fight: Turn 1 strikes §14.2, Adversary catches a vague custom redline, sealing §14.2 triggers an adaptive pivot to §19.4, clearing all traps hits $0.00](./docs/assets/opening.gif)
+
 Paste any rental lease, freelance MSA, or SaaS/vendor agreement into **OpenClaw** and fight an adversarial Landlord, Client, or Vendor bot before you sign. Every loophole you patch locks that clause deterministically and forces the isolated **Adversary** agent to pivot live to the next open clause (`§14.2 ──▶ §19.4 ──▶ §22`) — or stress-test your own custom plain-English redline — until zero traps remain.
 
 ## Try It Keyless in 1 Command (`OFFLINE REPLAY MODE`)
