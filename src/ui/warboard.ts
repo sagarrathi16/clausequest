@@ -2249,9 +2249,19 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
                 : "");
 
         const body = document.getElementById("clause-dlg-body");
+        const initialProblem = clause.scenarioPrompt ? clause.scenarioPrompt.trim() : "";
         body.innerHTML =
-          '<div class="proof-row">' +
-            '<div><strong>The problem</strong><span>' + esc(clause.scenarioPrompt || ("Review " + clause.clauseId + " before signing.")) + ' (' + esc(depLine) + ')</span></div>' +
+          '<div class="proof-row" style="align-items:flex-start;">' +
+            '<div style="flex:1;min-width:0;">' +
+              '<div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">' +
+                '<strong>The problem</strong>' +
+                '<span class="tag tag-neutral" id="clause-dlg-source" style="font-size:10.5px;padding:1px 7px;">' + (initialProblem ? (BOOT.mode === "OFFLINE_REPLAY" ? "Replay" : "Summary") : "Analyzing") + '</span>' +
+              '</div>' +
+              '<span id="clause-dlg-problem">' +
+                (initialProblem ? esc(initialProblem + " (" + depLine + ")") : "Analyzing this clause with AI...") +
+              '</span>' +
+            '</div>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="btn-dlg-refresh-ai">' + (initialProblem ? "Refresh AI" : "Retry") + '</button>' +
           '</div>' +
           '<div class="clause-drawer">' +
             '<div style="font-size:11.5px;font-weight:700;color:var(--ink-muted);">' + (clause.status === "SEALED" && clause.appliedRedline ? "Agreed replacement wording" : "Original clause wording") + '</div>' +
@@ -2261,6 +2271,38 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
           '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">' +
             '<button type="button" class="btn btn-tonal btn-sm" id="btn-dlg-read-doc">Read in document</button>' +
           '</div>';
+
+        async function loadAiProblem(forceRefresh) {
+          const probEl = document.getElementById("clause-dlg-problem");
+          const srcEl = document.getElementById("clause-dlg-source");
+          const refBtn = document.getElementById("btn-dlg-refresh-ai");
+          if (!probEl || !srcEl || !refBtn || !currentGame) return;
+          refBtn.disabled = true;
+          srcEl.textContent = "Analyzing";
+          probEl.textContent = "Analyzing this clause with AI...";
+          try {
+            const out = await apiFetch("/api/explain-clause", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ gameId: currentGame.gameId, clauseId: clause.clauseId, forceRefresh: Boolean(forceRefresh) }),
+            });
+            currentGame = out.snapshot;
+            probEl.textContent = out.problemSummary + " (" + depLine + ")";
+            srcEl.textContent = out.source === "ai" ? "AI analysis" : (out.source === "replay" ? "Replay" : "Cached");
+            refBtn.textContent = "Refresh AI";
+          } catch (err) {
+            srcEl.textContent = "Error";
+            probEl.textContent = err.message || "Could not analyze this clause right now.";
+            refBtn.textContent = "Retry";
+          } finally {
+            refBtn.disabled = false;
+          }
+        }
+
+        document.getElementById("btn-dlg-refresh-ai").addEventListener("click", () => loadAiProblem(true));
+        if (!initialProblem) {
+          loadAiProblem(false);
+        }
 
         body.querySelectorAll("button[data-dlg-patch]").forEach(btn => {
           btn.addEventListener("click", () => {

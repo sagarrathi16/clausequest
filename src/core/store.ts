@@ -440,6 +440,7 @@ export class ClauseStore {
       status?: ClauseStatus;
       appliedRedline?: string | null;
       draftRedline?: string | null;
+      scenarioPrompt?: string;
       rebuttalCount?: number;
       debateTurnsCount?: number;
       draftRevisionCount?: number;
@@ -448,13 +449,14 @@ export class ClauseStore {
   ): void {
     const current = this.db
       .prepare(
-        `SELECT status, applied_redline, draft_redline, rebuttal_count, debate_turns_count, draft_revision_count, attack_count FROM clauses WHERE game_id = ? AND clause_id = ?`,
+        `SELECT status, applied_redline, draft_redline, scenario_prompt, rebuttal_count, debate_turns_count, draft_revision_count, attack_count FROM clauses WHERE game_id = ? AND clause_id = ?`,
       )
       .get(gameId, clauseId) as unknown as
       | {
           status: ClauseStatus;
           applied_redline: string | null;
           draft_redline: string | null;
+          scenario_prompt: string;
           rebuttal_count: number;
           debate_turns_count: number;
           draft_revision_count: number;
@@ -465,7 +467,7 @@ export class ClauseStore {
 
     this.db
       .prepare(
-        `UPDATE clauses SET status = ?, applied_redline = ?, draft_redline = ?, rebuttal_count = ?, debate_turns_count = ?, draft_revision_count = ?, attack_count = ? WHERE game_id = ? AND clause_id = ?`,
+        `UPDATE clauses SET status = ?, applied_redline = ?, draft_redline = ?, scenario_prompt = ?, rebuttal_count = ?, debate_turns_count = ?, draft_revision_count = ?, attack_count = ? WHERE game_id = ? AND clause_id = ?`,
       )
       .run(
         patch.status ?? current.status,
@@ -475,6 +477,9 @@ export class ClauseStore {
         patch.draftRedline !== undefined
           ? patch.draftRedline
           : current.draft_redline,
+        patch.scenarioPrompt !== undefined
+          ? patch.scenarioPrompt
+          : current.scenario_prompt,
         patch.rebuttalCount ?? current.rebuttal_count,
         patch.debateTurnsCount ?? current.debate_turns_count,
         patch.draftRevisionCount ?? current.draft_revision_count,

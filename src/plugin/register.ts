@@ -32,6 +32,7 @@ import {
   buildAdversaryDebatePrompt,
   buildAdvocateCoachPrompt,
   buildAdvocateDraftPrompt,
+  buildClauseExplainPrompt,
   buildCustomRedlineAuditPrompt,
   exportRedlinePatchMarkdown,
   extractJsonObject,
@@ -231,6 +232,15 @@ export interface ClauseQuestService {
     mode?: "coach" | "draft";
     focusNote?: string;
   }) => Promise<{ snapshot: GameSnapshot; coachTurn: TurnRecord }>;
+  explainClauseProblem: (input: {
+    gameId: string;
+    clauseId: string;
+    forceRefresh?: boolean;
+  }) => Promise<{
+    snapshot: GameSnapshot;
+    problemSummary: string;
+    source: "ai" | "replay" | "cached";
+  }>;
   submitClauseProposal: (input: {
     gameId: string;
     clauseId: string;
@@ -1107,6 +1117,83 @@ export function createClauseQuestService(
     };
   }
 
+  async function explainClauseProblem(input: {
+    gameId: string;
+    clauseId: string;
+    forceRefresh?: boolean;
+  }): Promise<{
+    snapshot: GameSnapshot;
+    problemSummary: string;
+    source: "ai" | "replay" | "cached";
+  }> {
+    const snap = store.getGame(input.gameId);
+    if (!snap) throw new Error(`Unknown gameId: ${input.gameId}`);
+    const clause = snap.clauses.find((c) => c.clauseId === input.clauseId);
+    if (!clause) throw new Error(`Unknown clauseId: ${input.clauseId}`);
+
+    if (!input.forceRefresh && clause.scenarioPrompt.trim()) {
+      return {
+        snapshot: snap,
+        problemSummary: clause.scenarioPrompt.trim(),
+        source: "cached",
+      };
+    }
+
+    if (!runner) {
+      throw new ModelApiError(
+        "NO_MODEL_CONNECTED",
+        "No AI model is connected right now. Configure an API key or run Offline Replay mode.",
+        503,
+        false,
+        snap,
+      );
+    }
+
+    let lastError: ModelApiError | null = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const prompt = buildClauseExplainPrompt(snap, clause);
+        const raw = await runner({
+          agentId: "advocate",
+          sessionId: `cq-${input.gameId}-explain-${Date.now()}-${attempt}`,
+          prompt,
+          gameId: input.gameId,
+        });
+        const parsed = extractJsonObject<{ problemSummary?: string }>(raw);
+        const summary = parsed?.problemSummary?.trim() ?? "";
+        if (summary.length >= 12) {
+          store.updateClause(input.gameId, clause.clauseId, {
+            scenarioPrompt: summary,
+          });
+          return {
+            snapshot: store.getGame(input.gameId)!,
+            problemSummary: summary,
+            source: mode === "OFFLINE_REPLAY" ? "replay" : "ai",
+          };
+        }
+        lastError = new ModelApiError(
+          "INVALID_RESPONSE",
+          "The AI model returned an incomplete explanation. Please try again.",
+          502,
+          true,
+        );
+      } catch (err) {
+        lastError = formatModelApiError(err);
+        api.logger.warn(
+          `ClauseQuest explain call failed (attempt ${attempt + 1}, code=${lastError.code}): ${err instanceof Error ? err.message : String(err)}`,
+        );
+        if (lastError.code !== "INVALID_RESPONSE") {
+          break;
+        }
+      }
+    }
+
+    throw formatModelApiError(
+      lastError ?? new ModelApiError("MODEL_ERROR", "Could not analyze this clause right now."),
+      store.getGame(input.gameId) ?? undefined,
+    );
+  }
+
   /**
    * Submits a formal clause proposal (whether user-written, Advocate-drafted, or preset).
    * STRICT MUTUAL-AGREEMENT GATE: Agreement is ONLY updated if Adversary explicitly agrees!
@@ -1481,6 +1568,7 @@ export function createClauseQuestService(
     retryOpeningTurn,
     sendDebateMessage,
     askAdvocate,
+    explainClauseProblem,
     submitClauseProposal,
     applyStructuredPatch,
     submitCustomRedline,
@@ -1629,6 +1717,17 @@ export function createWarboardHttpHandler(service: ClauseQuestService) {
           sourceLabel?: string;
         };
         const out = await service.sendDebateMessage(body);
+        sendJson(res, 200, out);
+        return true;
+      }
+
+      if (req.method === "POST" && subPath === "/api/explain-clause") {
+        const body = JSON.parse(await readHttpBody(req)) as {
+          gameId: string;
+          clauseId: string;
+          forceRefresh?: boolean;
+        };
+        const out = await service.explainClauseProblem(body);
         sendJson(res, 200, out);
         return true;
       }

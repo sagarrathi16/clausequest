@@ -1530,5 +1530,78 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
     assert.ok(parsed.fullText.includes("Fee: $8,500"));
     assert.ok(!parsed.fullText.includes("\\$"));
     assert.ok(!parsed.fullText.includes("## "));
+    assert.equal(parsed.clauses[0]!.scenarioPrompt, "", "Uploaded clauses must NOT get hardcoded scenarioPrompt placeholders");
+  });
+
+  it("explains uploaded clause problems dynamically via AI, caches in SQLite, supports forceRefresh, and fails closed on 429", async () => {
+    let explainCalls = 0;
+    let should429 = false;
+    const mock = makeMockApi(":memory:");
+    const service = registerClauseQuestPlugin(mock.api, {
+      mode: "LIVE_REQUESTY",
+      modelId: "requesty/requesty-free",
+      modelRunner: async ({ prompt }) => {
+        if (should429) {
+          throw new Error("HTTP 429 Too Many Requests");
+        }
+        if (prompt.includes("<clause_explain_request>")) {
+          explainCalls += 1;
+          return JSON.stringify({
+            problemSummary: `AI analysis #${explainCalls}: Client can delay payment 90 days after final approval.`,
+          });
+        }
+        return JSON.stringify({
+          targetClauseId: "§1",
+          citedQuote: "ninety (90) days",
+          attackLine: "Under §1, payment waits ninety (90) days after approval.",
+        });
+      },
+    });
+    const handler = createWarboardHttpHandler(service);
+    try {
+      const startCall = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/start`, {
+        rawText: "§1. Payment Terms\nClient pays approved invoices within ninety (90) days of final approval.",
+        title: "Dynamic Explain MSA",
+        persona: "Client",
+      });
+      await handler(startCall.req, startCall.res);
+      const snap = JSON.parse((await startCall.done()).text);
+      assert.equal(snap.clauses[0].scenarioPrompt, "");
+
+      // 1. First call runs live AI & caches in SQLite.
+      const c1 = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/explain-clause`, {
+        gameId: snap.gameId,
+        clauseId: "§1",
+      });
+      await handler(c1.req, c1.res);
+      const r1 = JSON.parse((await c1.done()).text);
+      assert.equal(r1.source, "ai");
+      assert.equal(explainCalls, 1);
+      assert.match(r1.problemSummary, /AI analysis #1/);
+
+      // 2. Second call returns cached value (zero extra API call!).
+      const c2 = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/explain-clause`, {
+        gameId: snap.gameId,
+        clauseId: "§1",
+      });
+      await handler(c2.req, c2.res);
+      const r2 = JSON.parse((await c2.done()).text);
+      assert.equal(r2.source, "cached");
+      assert.equal(explainCalls, 1);
+
+      // 3. forceRefresh calls AI again; 429 fails closed honestly!
+      should429 = true;
+      const c3 = makeFakeHttpCall("POST", `${WARBOARD_ROUTE_PREFIX}/api/explain-clause`, {
+        gameId: snap.gameId,
+        clauseId: "§1",
+        forceRefresh: true,
+      });
+      await handler(c3.req, c3.res);
+      const res3 = await c3.done();
+      assert.equal(res3.status, 429);
+      assert.equal(JSON.parse(res3.text).code, "RATE_LIMITED");
+    } finally {
+      service.store.close();
+    }
   });
 });

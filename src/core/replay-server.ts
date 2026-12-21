@@ -386,7 +386,15 @@ export async function startOfflineReplayServer(
       }
 
       let payload: unknown;
-      if (/^<advocate_coach_request>\s*\n/m.test(userPrompt)) {
+      if (/^<clause_explain_request>\s*\n/m.test(userPrompt)) {
+        const clause = extractFirstClauseFromPrompt(userPrompt);
+        const cid = clause?.clauseId ?? "this clause";
+        const heading = clause?.heading ?? cid;
+        const snippet = (clause?.body ?? "").slice(0, 120).replace(/\s+\S*$/, "").trim();
+        payload = {
+          problemSummary: `Under ${cid} (${heading}), ${snippet ? `the wording "${snippet}"` : "this clause"} exposes you to ${clause?.uncapped ? "uncapped risk" : clause?.quantified && clause.quantified !== "$0.00" ? `up to ${clause.quantified} in exposure` : "one-sided obligations"} unless tightened with mutual limits and clear deadlines.`,
+        };
+      } else if (/^<advocate_coach_request>\s*\n/m.test(userPrompt)) {
         payload = buildReplayAdvocateCoach(userPrompt);
       } else if (/^<advocate_draft_request>\s*\n/m.test(userPrompt)) {
         payload = buildReplayAdvocateDraft(userPrompt);
