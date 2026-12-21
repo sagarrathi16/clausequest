@@ -91,11 +91,21 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     .shell {
       max-width: 1280px;
       margin: 0 auto;
-      padding: 14px 20px 16px;
+      padding: 10px 20px 8px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      min-height: 100vh;
+      gap: 9px;
+      height: 100vh;
+      max-height: 100vh;
+      overflow: hidden;
+    }
+    @media (max-width: 920px) {
+      .shell {
+        height: auto;
+        max-height: none;
+        min-height: 100vh;
+        overflow: visible;
+      }
     }
 
     /* Top app bar */
@@ -206,14 +216,15 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     /* Hero progress & dependency-order strip */
     .hero-strip {
       background: var(--paper);
-      border-radius: 22px;
-      padding: 14px 18px;
+      border-radius: 20px;
+      padding: 9px 16px;
       box-shadow: var(--shadow-card);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 18px;
+      gap: 16px;
       flex-wrap: wrap;
+      flex-shrink: 0;
     }
     .exposure-block {
       min-width: 210px;
@@ -480,12 +491,13 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     /* Debate Ground: dual chat panes + SVG connector gutter */
     .clause-context-bar {
       background: var(--paper);
-      border-radius: 18px;
-      padding: 10px 16px;
+      border-radius: 16px;
+      padding: 8px 14px;
       box-shadow: var(--shadow-card);
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
+      flex-shrink: 0;
     }
     .context-summary {
       display: flex;
@@ -551,7 +563,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       gap: 0;
       align-items: stretch;
       flex: 1;
-      min-height: 500px;
+      min-height: 0;
     }
     .thread-svg {
       position: absolute;
@@ -566,24 +578,28 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       .debate-stage {
         grid-template-columns: 1fr;
         gap: 12px;
+        min-height: auto;
       }
       .thread-gutter, .thread-svg { display: none; }
     }
 
     .chat-card {
       background: var(--paper);
-      border-radius: 24px;
+      border-radius: 22px;
       box-shadow: var(--shadow-card);
       display: flex;
       flex-direction: column;
-      min-height: 500px;
-      max-height: calc(100vh - 250px);
+      min-height: 0;
+      height: 100%;
       overflow: hidden;
       position: relative;
       z-index: 2;
     }
+    @media (max-width: 920px) {
+      .chat-card { height: auto; min-height: 420px; max-height: 75vh; }
+    }
     .chat-head {
-      padding: 14px 18px 12px;
+      padding: 11px 16px 10px;
       border-bottom: 1px solid var(--tonal);
       display: flex;
       align-items: center;
@@ -591,6 +607,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       gap: 8px;
       flex-wrap: wrap;
       background: var(--paper);
+      flex-shrink: 0;
     }
     .chat-head h2 {
       margin: 0;
@@ -867,11 +884,12 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     /* Left Composer */
     .composer-area {
       border-top: 1px solid var(--tonal);
-      padding: 10px 14px 12px;
+      padding: 8px 12px 10px;
       background: var(--paper);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
+      flex-shrink: 0;
     }
     .composer-tools {
       display: flex;
@@ -901,7 +919,11 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       border-radius: 16px;
       padding: 7px 7px 7px 12px;
     }
-    .composer-box:focus-within { border-color: var(--accent); background: var(--paper); }
+    .composer-box:focus-within {
+      border-color: var(--accent);
+      background: var(--paper);
+      box-shadow: 0 0 0 3px rgba(11, 87, 208, 0.12);
+    }
     .composer-box textarea {
       flex: 1;
       border: 0;
@@ -910,11 +932,16 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       font-family: inherit;
       font-size: 13.5px;
       line-height: 1.45;
-      min-height: 40px;
-      max-height: 140px;
+      min-height: 38px;
+      max-height: 120px;
       resize: none;
       outline: none;
       padding: 3px 0;
+    }
+    .composer-box textarea:focus,
+    .composer-box textarea:focus-visible {
+      outline: none;
+      outline-offset: 0;
     }
     .composer-box textarea.formal-font { font-family: var(--font-serif); font-size: 14px; }
     .nudge-bar {
@@ -970,13 +997,15 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     /* Full-Document M3 Expressive Paper Viewer */
     .doc-shell {
       background: var(--tonal);
-      border-radius: 26px;
-      padding: 8px 8px 10px;
+      border-radius: 24px;
+      padding: 6px 8px 8px;
       box-shadow: var(--shadow-card);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
       flex: 1;
+      min-height: 0;
+      overflow: hidden;
     }
     .browser-tabbar {
       display: flex;
@@ -1015,30 +1044,34 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
 
     .doc-workspace {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 244px;
+      grid-template-columns: minmax(0, 1fr) 252px;
       gap: 10px;
-      align-items: start;
+      align-items: stretch;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
     }
     @media (max-width: 960px) {
-      .doc-workspace { grid-template-columns: 1fr; }
+      .doc-workspace { grid-template-columns: 1fr; overflow: visible; }
     }
     .doc-paper-wrap {
       background: var(--surface-soft);
       border-radius: 18px;
-      padding: 20px 18px 28px;
-      max-height: calc(100vh - 260px);
-      min-height: 460px;
+      padding: 20px 20px 32px;
+      height: 100%;
+      min-height: 0;
       overflow-y: auto;
-      display: flex;
-      justify-content: center;
+      display: block;
     }
     .doc-paper {
       width: 100%;
       max-width: 74ch;
+      margin: 0 auto;
+      min-height: 100%;
       background: var(--paper);
       border-radius: 16px;
       box-shadow: var(--shadow-paper);
-      padding: 32px 44px;
+      padding: 36px 44px 44px;
       font-family: var(--font-serif);
       font-size: 15px;
       line-height: 1.74;
@@ -1124,7 +1157,9 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       display: flex;
       flex-direction: column;
       gap: 10px;
-      max-height: calc(100vh - 260px);
+      align-self: start;
+      max-height: 100%;
+      min-height: 0;
       overflow-y: auto;
     }
     .outline-title {
@@ -1181,11 +1216,14 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
       justify-content: space-between;
       gap: 10px;
       flex-wrap: wrap;
-      font-size: 12px;
+      font-size: 11.5px;
+      line-height: 1.2;
       color: var(--ink-muted);
       padding: 0 4px;
+      flex-shrink: 0;
     }
     .footer-right { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .footer .btn-sm { min-height: 24px; padding: 0 9px; font-size: 11.5px; }
     .toast-inline {
       font-size: 12.5px;
       font-weight: 600;
@@ -1316,7 +1354,7 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
     <div id="api-error-slot" aria-live="assertive"></div>
 
     <!-- Dual-Chat Debate View -->
-    <main id="debate-view" style="display:flex;flex-direction:column;gap:12px;flex:1;">
+    <main id="debate-view" style="display:flex;flex-direction:column;gap:9px;flex:1;min-height:0;">
       <section class="clause-context-bar" id="clause-context-bar"></section>
 
       <div class="debate-stage" id="debate-stage">
@@ -2266,9 +2304,9 @@ export function renderWarboardHtml(bootstrap: WarboardBootstrap): string {
         const switchNote = snap.lastPivotFromClauseId && snap.activeClauseId
           ? " — switched from " + snap.lastPivotFromClauseId + " to " + snap.activeClauseId
           : "";
-        const scrollHint = hasOverflow ? " — scroll to view all " + ordClauses.length : "";
+        const scrollHint = hasOverflow ? " — scroll for all " + ordClauses.length : "";
         document.getElementById("track-meta").textContent =
-          "Order: independent first, linked last — " + snap.risk.sealedCount + " of " + snap.clauses.length + " agreed" + switchNote + scrollHint;
+          snap.risk.sealedCount + " of " + snap.clauses.length + " agreed" + switchNote + scrollHint;
 
         // Top banners
         const bannerSlot = document.getElementById("banner-slot");
