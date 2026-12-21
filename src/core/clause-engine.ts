@@ -242,6 +242,26 @@ function normalizeClauseId(rawHeader: string): string {
     .trim();
 }
 
+/**
+ * Cleans Markdown formatting artifacts (heading hashes, backslash-escaped `$`,
+ * `**bold**` markers, and trailing `\` hard line breaks) without altering plain legal text.
+ */
+export function normalizeContractMarkdown(raw: string): string {
+  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  return lines
+    .map((line) =>
+      line
+        .replace(/\\[ \t]*$/, "")
+        .replace(/^#{1,6}[ \t]+/, "")
+        .replace(/\\\$/g, "$")
+        .replace(/\\([*_])/g, "$1")
+        .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+        .replace(/__([^_\n]+)__/g, "$1"),
+    )
+    .join("\n")
+    .trim();
+}
+
 export function parseContractText(
   rawText: string,
   meta: {
@@ -252,7 +272,7 @@ export function parseContractText(
     stakeCents?: number;
   } = {},
 ): ContractTemplate {
-  const trimmed = rawText.replace(/\r\n/g, "\n").trim();
+  const trimmed = normalizeContractMarkdown(rawText);
   if (!trimmed) {
     throw new Error("Contract text cannot be empty.");
   }
@@ -304,20 +324,17 @@ export function parseContractText(
       .filter(Boolean);
     rawBlocks = parts
       .filter((part) => part.replace(/\s+/g, " ").length >= 8)
+      // Keep leading document title / parties preamble in fullText only (never as a fake P-1 clause).
+      .filter((part, idx) => {
+        if (idx !== 0) return true;
+        const firstLine = (part.split("\n")[0] ?? "").trim();
+        return /^(?:§\s*\d+(?:\.\d+)*|(?:Section|SECTION|Clause|CLAUSE)\s+\d+(?:\.\d+)*|(?:Article|ARTICLE)\s+[IVX0-9]+)(?=$|[\s:.\-–—])/.test(
+          firstLine,
+        );
+      })
       .map((part, idx) => {
         const lines = part.split("\n");
         const firstLine = (lines[0] ?? "").trim();
-        const isExplicit =
-          /^(?:§\s*\d+(?:\.\d+)*|(?:Section|SECTION|Clause|CLAUSE)\s+\d+(?:\.\d+)*|(?:Article|ARTICLE)\s+[IVX0-9]+)(?=$|[\s:.\-–—])/.test(
-            firstLine,
-          );
-        if (!isExplicit) {
-          return {
-            clauseId: `P-${idx + 1}`,
-            heading: "Preamble & Parties",
-            text: part.replace(/\s+/g, " ").trim(),
-          };
-        }
         const bodyLines = lines.slice(1).join(" ").replace(/\s+/g, " ").trim();
         const clauseId = normalizeClauseId(firstLine) || `§${idx + 1}`;
         const remainder = firstLine

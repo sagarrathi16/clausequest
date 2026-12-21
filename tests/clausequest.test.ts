@@ -17,6 +17,7 @@ import {
   exportRedlinePatchMarkdown,
   formatCents,
   getOpenAttackTargets,
+  normalizeContractMarkdown,
   orderClausesByDependency,
   parseContractText,
   scanPromptInjection,
@@ -32,6 +33,7 @@ import {
   TRUSTED_POLICY_ID,
   WARBOARD_ROUTE_PREFIX,
   createWarboardHttpHandler,
+  extractEmbeddedAgentError,
   formatModelApiError,
   registerClauseQuestPlugin,
 } from "../src/plugin/register.ts";
@@ -1423,5 +1425,110 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
     const uExt = await extractTextFromPdfBytes(new Uint8Array(Buffer.from(uPdf, "latin1")));
     const p4 = parseContractText(uExt.text, { title: "4-Paragraph PDF" });
     assert.equal(p4.clauses.length, 4, `Expected 4 gap-separated PDF paragraphs, got ${p4.clauses.length}: ${uExt.text}`);
+  });
+
+  it("extracts OpenClaw embedded 429/rate_limit metadata instead of masking as INVALID_RESPONSE", () => {
+    const r1 = extractEmbeddedAgentError(
+      {
+        payloads: [],
+        meta: { error: { kind: "retry_limit", message: "status=429 rate_limit exceeded" } },
+      },
+      "adversary",
+    );
+    assert.equal(r1.text, "");
+    const e1 = formatModelApiError(new Error(r1.errorMessage!));
+    assert.equal(e1.code, "RATE_LIMITED");
+    assert.equal(e1.httpStatus, 429);
+
+    const r2 = extractEmbeddedAgentError(
+      {
+        payloads: [{ text: "Provider error 429 too many requests", isError: true }],
+        meta: {},
+      },
+      "adversary",
+    );
+    assert.equal(r2.text, "");
+    assert.equal(formatModelApiError(new Error(r2.errorMessage!)).code, "RATE_LIMITED");
+
+    const r3 = extractEmbeddedAgentError(
+      {
+        payloads: [],
+        meta: {
+          executionTrace: { attempts: [{ status: 429, failoverReason: "rate_limit" }] },
+        },
+      },
+      "adversary",
+    );
+    assert.equal(formatModelApiError(new Error(r3.errorMessage!)).code, "RATE_LIMITED");
+
+    const r4 = extractEmbeddedAgentError(
+      {
+        payloads: [],
+        meta: { aborted: true, timeoutPhase: "model_call" },
+      },
+      "adversary",
+    );
+    assert.equal(formatModelApiError(new Error(r4.errorMessage!)).code, "CONNECTION_FAILED");
+
+    // Normal non-error payloads ignore reasoning/error lanes cleanly.
+    const ok = extractEmbeddedAgentError(
+      {
+        payloads: [
+          { text: "thinking...", isReasoning: true },
+          { text: '{"ok":true}' },
+        ],
+        meta: {},
+      },
+      "advocate",
+    );
+    assert.equal(ok.text, '{"ok":true}');
+    assert.equal(ok.errorMessage, null);
+  });
+
+  it("strips Markdown headings, escaped dollars, bold markers, and trailing line breaks cleanly", () => {
+    const mdMsa = [
+      "# INDEPENDENT CONTRACTOR AGREEMENT",
+      "",
+      "**Client:** Example Corp.\\",
+      "**Fee:** \\$8,500",
+      "",
+      "## §1. Revisions",
+      "Client requests unlimited revisions before Final Acceptance.",
+      "",
+      "## §2. Late Penalty",
+      "Penalty of \\$350 per day up to \\$3,500 maximum.",
+      "",
+      "## §3. Overbroad IP",
+      "Contractor assigns all pre-existing tools without monetary limit.",
+      "",
+      "## §4. Net-90 Payment",
+      "Client pays approved invoices within 90 days.",
+      "",
+      "## §5. Non-Compete",
+      "Liquidated damages of \\$15,000 per violation.",
+      "",
+      "## §6. Liability and Fees",
+      "Notwithstanding the \\$8,500 fee, Contractor pays all attorneys' fees without cap.",
+    ].join("\n");
+
+    const normalized = normalizeContractMarkdown(mdMsa);
+    assert.ok(!normalized.includes("\\$"), "Escaped \\$ must be stripped");
+    assert.ok(!normalized.includes("**"), "Bold markers must be stripped");
+    assert.ok(!normalized.includes("## "), "Heading hashes must be stripped");
+    assert.ok(!/\\$/m.test(normalized), "Trailing backslash line breaks must be stripped");
+
+    const parsed = parseContractText(mdMsa, { title: "MD MSA" });
+    assert.deepEqual(
+      parsed.clauses.map((c) => c.clauseId),
+      ["§1", "§2", "§3", "§4", "§5", "§6"],
+      "Must parse all 6 §1–§6 clauses cleanly with preamble kept in fullText only",
+    );
+    assert.equal(parsed.stakeCents, 1500000);
+    assert.equal(parsed.clauses[1]!.quantifiedCents, 350000);
+    assert.equal(parsed.clauses[4]!.quantifiedCents, 1500000);
+    assert.ok(parsed.fullText.includes("Client: Example Corp."));
+    assert.ok(parsed.fullText.includes("Fee: $8,500"));
+    assert.ok(!parsed.fullText.includes("\\$"));
+    assert.ok(!parsed.fullText.includes("## "));
   });
 });

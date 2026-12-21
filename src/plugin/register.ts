@@ -135,7 +135,7 @@ export function formatModelApiError(
   const raw = err instanceof Error ? err.message : String(err ?? "");
   const lower = raw.toLowerCase();
 
-  if (/\b429\b|too many requests|rate[- ]?limit|requests per minute|rpm/i.test(lower)) {
+  if (/\b429\b|too many requests|rate[-_ ]?limit|retry[-_ ]?limit|requests per minute|rpm/i.test(lower)) {
     return new ModelApiError(
       "RATE_LIMITED",
       "Too many requests — the AI model is temporarily rate-limited. Wait a few seconds and try again.",
@@ -370,6 +370,71 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload));
 }
 
+export function extractEmbeddedAgentError(
+  result: {
+    payloads?: Array<{ text?: string; isError?: boolean; isReasoning?: boolean }>;
+    meta?: {
+      aborted?: boolean;
+      timeoutPhase?: string;
+      modelFallbackStopReason?: string;
+      error?: { kind?: string; message?: string; code?: string };
+      executionTrace?: { attempts?: Array<{ error?: unknown; status?: unknown; reason?: unknown; failoverReason?: unknown }> };
+    };
+  },
+  agentId: string,
+): { text: string; errorMessage: string | null } {
+  const payloads = result.payloads ?? [];
+  const errorPayloads = payloads
+    .filter((p) => p.isError && p.text?.trim())
+    .map((p) => p.text!.trim());
+  const normalText = payloads
+    .filter((p) => !p.isError && !p.isReasoning)
+    .map((p) => p.text ?? "")
+    .join("\n")
+    .trim();
+
+  if (normalText) {
+    return { text: normalText, errorMessage: null };
+  }
+
+  const metaErr = result.meta?.error;
+  if (metaErr) {
+    const parts = [metaErr.kind, metaErr.code, metaErr.message].filter(Boolean).join(" ");
+    if (parts) {
+      return { text: "", errorMessage: `OpenClaw embedded agent "${agentId}" failed: ${parts}` };
+    }
+  }
+  if (errorPayloads.length > 0) {
+    return {
+      text: "",
+      errorMessage: `OpenClaw embedded agent "${agentId}" failed: ${errorPayloads.join(" | ")}`,
+    };
+  }
+  const attempts = result.meta?.executionTrace?.attempts;
+  if (Array.isArray(attempts) && attempts.length > 0) {
+    const traceSummary = attempts
+      .map((a) => [a.status, a.failoverReason, a.reason, a.error].filter(Boolean).join(" "))
+      .filter(Boolean)
+      .join(" | ");
+    if (traceSummary) {
+      return {
+        text: "",
+        errorMessage: `OpenClaw embedded agent "${agentId}" failed: ${traceSummary}`,
+      };
+    }
+  }
+  if (result.meta?.aborted || result.meta?.timeoutPhase || result.meta?.modelFallbackStopReason) {
+    return {
+      text: "",
+      errorMessage: `OpenClaw embedded agent "${agentId}" timed out (${result.meta.timeoutPhase || result.meta.modelFallbackStopReason || "aborted"}).`,
+    };
+  }
+  return {
+    text: "",
+    errorMessage: `OpenClaw embedded agent "${agentId}" returned an empty response.`,
+  };
+}
+
 function createDefaultGatewayRunner(
   api: OpenClawPluginApi,
   modelId: string,
@@ -414,14 +479,14 @@ function createDefaultGatewayRunner(
         disableTools: true,
         sessionPersistence: "detached",
       });
-      const text = (result.payloads ?? [])
-        .map((p) => p.text ?? "")
-        .join("\n")
-        .trim();
-      if (!text) {
-        throw new Error(`OpenClaw embedded agent "${agentId}" returned an empty response.`);
+      const extracted = extractEmbeddedAgentError(
+        result as Parameters<typeof extractEmbeddedAgentError>[0],
+        agentId,
+      );
+      if (!extracted.text) {
+        throw new Error(extracted.errorMessage ?? `OpenClaw embedded agent "${agentId}" returned an empty response.`);
       }
-      return text;
+      return extracted.text;
     });
 }
 
