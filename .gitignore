@@ -1,0 +1,25 @@
+# Secrets & local OpenClaw runtime state (never commit!)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.openclaw/
+.openclaw-*/
+
+# SQLite databases & local exports
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+exports/
+
+# Dependencies, compiled output & benchmark outputs
+node_modules/
+dist/
+coverage/
+*.log
+runs/*.jsonl
+
+# OS files
+Thumbs.db
+.DS_Store

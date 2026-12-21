@@ -1,0 +1,29 @@
+event_name: "openclaw-challenge-round-2"
+official_url: "https://dev.to/devteam/join-the-openclaw-challenge-round-2-5000-in-requesty-credits-and-an-nvidia-dgx-spark-up-for-4o2c"
+edition_year: 2026
+organizer: "Major League Hacking PBC Inc. / DEV Community"
+sponsors:
+  - "OpenClaw"
+  - "Requesty"
+  - "NVIDIA (OpenShell / DGX Spark — 32-country list excludes India)"
+region: "India (assumed — Main Tracks + Best Overall eligible; DGX Spark excluded)"
+format: "online"
+hack_duration_hours: 180
+team_size_current: 1
+team_skills:
+  - "TypeScript"
+  - "Node.js 26"
+  - "OpenClaw 2026.11.7"
+tracks_of_interest:
+  - "A Clawmas Miracle ($1,000 Requesty + $2,000 Best Overall = $3,000)"
+known_constraints:
+  - "Deadline: Dec 23, 2026 11:59 PM PST (Thu, Dec 24, 2026 13:29 IST)"
+  - "1 entry per participant; zero recycled projects; built fresh during Dec 16-23"
+  - "NVIDIA OpenShell (North Pole Security DGX Spark) excludes India"
+  - "OpenClaw 2026.11.7 defaults Requesty to paid claude-sonnet-5-5 and lacks requesty-oauth; must override & store key in ~/.openclaw/.env"
+pipeline_mode: "lean_principal"
+repo_path: "C:\\Users\\sagar\\Projects\\clausequest"
+run_status: "gate_e_ready_clausequest_v3"
+created_at: "2026-12-18T03:50:10.805304+00:00"
+refreshed_at: "2026-12-21T12:30:00+05:30"
+notes: "ClauseQuest v3 (Adaptive Contract Boss-Fight) targeting A Clawmas Miracle; 100% focused on OpenClaw R2."

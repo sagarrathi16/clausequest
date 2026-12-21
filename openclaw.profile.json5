@@ -1,0 +1,82 @@
+// Isolated OpenClaw 2026.11.7 profile template for ClauseQuest v3 (`--profile clausequest`).
+// IMPORTANT: Override OpenClaw 2026.11.7's paid `requesty/claude-sonnet-5-5` default after running:
+//   openclaw --profile clausequest models list --provider requesty --refresh
+{
+  agents: {
+    defaults: {
+      model: {
+        primary: "requesty/requesty-free"
+      }
+    },
+    entries: {
+      adversary: {
+        workspace: "./agents/adversary",
+        agentDir: "~/.openclaw-clausequest/agents/adversary/agent",
+        tools: {
+          deny: [
+            "exec",
+            "process",
+            "read",
+            "write",
+            "edit",
+            "apply_patch",
+            "web_fetch",
+            "web_search",
+            "browser",
+            "sessions_history",
+            "sessions_send",
+            "clausequest_apply_patch"
+          ],
+          allow: [
+            "clausequest_get_clause",
+            "clausequest_verify_citation",
+            "clausequest_audit_redline"
+          ]
+        }
+      },
+      advocate: {
+        workspace: "./agents/advocate",
+        agentDir: "~/.openclaw-clausequest/agents/advocate/agent",
+        tools: {
+          deny: [
+            "exec",
+            "process",
+            "read",
+            "write",
+            "edit",
+            "apply_patch",
+            "web_fetch",
+            "web_search",
+            "browser",
+            "sessions_history",
+            "sessions_send"
+          ],
+          allow: [
+            "clausequest_get_clause",
+            "clausequest_verify_citation",
+            "clausequest_apply_patch"
+          ]
+        }
+      }
+    }
+  },
+  tools: {
+    agentToAgent: {
+      enabled: false
+    },
+    sessions: {
+      visibility: "self"
+    }
+  },
+  plugins: {
+    entries: {
+      clausequest: {
+        enabled: true,
+        hooks: {
+          allowConversationAccess: true,
+          allowPromptInjection: true
+        }
+      }
+    }
+  }
+}

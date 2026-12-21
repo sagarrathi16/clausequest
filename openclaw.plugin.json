@@ -1,0 +1,40 @@
+{
+  "id": "clausequest",
+  "name": "ClauseQuest",
+  "description": "Adaptive contract boss-fight simulation plugin for OpenClaw before signing.",
+  "version": "0.1.0",
+  "categories": ["other"],
+  "activation": {
+    "onStartup": true
+  },
+  "skills": ["./skills"],
+  "contracts": {
+    "tools": [
+      "clausequest_get_clause",
+      "clausequest_verify_citation",
+      "clausequest_apply_patch",
+      "clausequest_audit_redline"
+    ],
+    "trustedToolPolicies": [
+      "clausequest-isolation-gate"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "dbPath": {
+        "type": "string",
+        "description": "Plugin-owned SQLite database path stored outside agent workspaces."
+      },
+      "exportsDir": {
+        "type": "string",
+        "description": "Output directory for exported Pre-Sign Redline Patch Markdown files."
+      },
+      "pinModel": {
+        "type": "string",
+        "description": "Explicitly pinned Requesty or offline-replay model policy ID."
+      }
+    }
+  }
+}
