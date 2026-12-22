@@ -451,10 +451,27 @@ export function parseContractText(
     rawBlocks = blocks;
   } else {
     // Deterministic P-1, P-2, ... paragraph fallback when pasted text omits section numbers.
-    const paragraphs = trimmed
+    // Keep document titles and party-intro preambles in fullText only (never as fake risk clauses).
+    const allParagraphs = trimmed
       .split(/\n{2,}/)
       .map((p) => p.replace(/\s+/g, " ").trim())
       .filter(Boolean);
+    const filteredParagraphs = allParagraphs.filter((p) => {
+      const isShortTitleOnly =
+        p.length < 60 &&
+        !/[.;:?!]/.test(p) &&
+        !/\b(?:shall|must|may|agrees?|pays?|will|is|are|due|requires?|triggers?|forfeits?|reimburses?)\b/i.test(
+          p,
+        );
+      if (isShortTitleOnly) return false;
+      const isPreambleIntro =
+        /\bthis\s+agreement\s+is\s+(?:entered\s+into|made)\b/i.test(p) &&
+        classifyClauseVector(p).vectorType === "GENERIC_RISK";
+      if (isPreambleIntro) return false;
+      return true;
+    });
+    const paragraphs =
+      filteredParagraphs.length > 0 ? filteredParagraphs : allParagraphs;
     rawBlocks = paragraphs.map((p, idx) => {
       const snippet = p.length > 48 ? `${p.slice(0, 45).trim()}...` : p;
       return {

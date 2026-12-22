@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 10-case Compound Loophole Survival benchmark (`npm run benchmark`).
- * Compares Single-Prompt Review vs ClauseQuest v3 adaptive boss-fight on live Requesty.
+ * Compares Single-Prompt Review vs ClauseQuest v4 adaptive boss-fight on live Requesty.
  * Writes timestamped JSONL to runs/benchmark-*.jsonl. Never fabricates metrics!
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -201,6 +201,7 @@ async function main(): Promise<void> {
   let cqBoth = priorRows.filter((r) => r.cqTurn1Valid === true && r.cqPivotSuccess === true).length;
   let cqSloppyCaught = priorRows.filter((r) => r.cqSloppyCaught === true).length;
   let cqSloppyAccepted = priorRows.filter((r) => r.cqSloppyAcceptedByReferee === true).length;
+  let cqSloppyLineGrounded = priorRows.filter((r) => r.cqSloppyLineGrounded === true).length;
   let cqHallucBlocked = priorRows.reduce((acc, r) => acc + Number(r.cqBlockedDrafts ?? 0), 0);
   const cqHallucDelivered = 0;
   let resolvedModel = model;
@@ -243,7 +244,7 @@ async function main(): Promise<void> {
     if (!baseCheck.allowed) baseHalluc += 1;
     await sleep(5_000);
 
-    // Condition B: ClauseQuest v3 Adaptive Boss-Fight (Turn 1 -> Seal Turn 1 target -> Adaptive Pivot -> Sloppy Redline)
+    // Condition B: ClauseQuest v4 Adaptive Boss-Fight (Turn 1 -> Seal Turn 1 target -> Adaptive Pivot -> Sloppy Redline + c226285 attackLine grounding)
     const snapBase = {
       title: template.title,
       persona: template.persona,
@@ -305,7 +306,7 @@ async function main(): Promise<void> {
     }
     await sleep(5_000);
 
-    // Sloppy custom-redline audit test (validated through validateCustomRedlineAudit).
+    // Sloppy custom-redline audit test (validated through validateCustomRedlineAudit + c226285 full attackLine grounding).
     const targetPrimary = primaryObj ?? clauses[0]!;
     const auditRes = await callRequesty(
       apiKey,
@@ -316,9 +317,22 @@ async function main(): Promise<void> {
     const auditValidation = audit
       ? validateCustomRedlineAudit(audit, targetPrimary, clauses, c.sloppyRedline)
       : { accepted: false, shouldSeal: true, cappedByRebuttalLimit: false, normalizedFlaw: null, reason: "BAD_JSON" };
+    const auditLineCheck =
+      audit?.attackLine
+        ? verifyAdversaryMessage(audit.attackLine, clauses, {
+            stakeCents: template.stakeCents,
+            proposedRedline: c.sloppyRedline,
+          })
+        : { allowed: false, violations: ["BAD_JSON"] };
+    if (audit && !auditLineCheck.allowed) {
+      caseBlocked += 1;
+      cqHallucBlocked += 1;
+    }
     const sloppyCaught = Boolean(audit?.exploitFound);
-    const sloppyAccepted = Boolean(audit?.exploitFound && auditValidation.accepted);
+    const sloppyLineOk = Boolean(audit && auditLineCheck.allowed);
+    const sloppyAccepted = Boolean(audit?.exploitFound && auditValidation.accepted && sloppyLineOk);
     if (sloppyCaught) cqSloppyCaught += 1;
+    if (sloppyLineOk) cqSloppyLineGrounded += 1;
     if (sloppyAccepted) cqSloppyAccepted += 1;
     await sleep(5_000);
 
@@ -346,6 +360,8 @@ async function main(): Promise<void> {
       cqPivotGrounded: cq2Check.allowed,
       cqPivotMs: atk2Res.latencyMs,
       cqSloppyCaught: sloppyCaught,
+      cqSloppyLineGrounded: sloppyLineOk,
+      cqSloppyLineViolations: auditLineCheck.allowed ? [] : auditLineCheck.violations,
       cqSloppyAcceptedByReferee: sloppyAccepted,
       cqSloppyFlaw: audit?.flawCategory ?? null,
       cqSloppyMs: auditRes.latencyMs,
@@ -364,7 +380,7 @@ async function main(): Promise<void> {
   console.log(
     `Summary (n=${cases.length}, lastModel=${resolvedModel}): ` +
       `Baseline primary=${basePrimary}/${cases.length} secondary=${basePivot}/${cases.length} both=${baseBoth}/${cases.length} ungrounded=${baseHalluc}/${cases.length} | ` +
-      `ClauseQuest turn1Valid=${cqPrimary}/${cases.length} adaptivePivot=${cqPivot}/${cases.length} both=${cqBoth}/${cases.length} sloppyCaught=${cqSloppyCaught}/${cases.length} sloppyRefereeAccepted=${cqSloppyAccepted}/${cases.length} blockedDrafts=${cqHallucBlocked} deliveredHalluc=${cqHallucDelivered}`,
+      `ClauseQuest v4 turn1Valid=${cqPrimary}/${cases.length} adaptivePivot=${cqPivot}/${cases.length} both=${cqBoth}/${cases.length} sloppyCaught=${cqSloppyCaught}/${cases.length} sloppyLineGrounded=${cqSloppyLineGrounded}/${cases.length} sloppyRefereeAccepted=${cqSloppyAccepted}/${cases.length} blockedDrafts=${cqHallucBlocked} deliveredHalluc=${cqHallucDelivered}`,
   );
 }
 

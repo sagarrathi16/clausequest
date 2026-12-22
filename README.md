@@ -4,7 +4,7 @@
 
 Upload any rental lease, freelance MSA, or SaaS/vendor agreement **PDF**, **TXT**, **MD** (or paste raw text) into **OpenClaw** and debate an isolated virtual **Landlord**, **Client**, or **Vendor** counterparty before you sign — backed by an on-demand private **Advocate** coach and a strict mutual-agreement gate.
 
-![ClauseQuest v4 Dual-Chat Debate Desk showing #1 linked to Landlord reply #R2 across the center SVG bezier connector with formatted bullets](./docs/assets/v4-02-debate-thread-svg.png)
+![ClauseQuest v4 Live Walkthrough: Independent §22 start, SVG bezier debate link (#1 ↔ #R2), private Advocate coach, §22 Agreed pivot to §19.4, formal draft from live debate, Track changes red-to-green splice, and $0 all agreed](./docs/assets/opening.gif)
 
 ## What Changed in `v4`
 
@@ -65,17 +65,18 @@ npm install && npm run build && npm test && npm run demo:offline
    CLAUSEQUEST_MODEL=requesty/<pinned-model> npm run benchmark
    ```
 
-| Condition (`10` Multi-Trap Contracts, `fixtures/manifest.json`, `requesty/requesty-free`) | Single-Turn / Turn-1 Trap Identified | Secondary Adaptive Pivot Trap Exposed | Both Traps Covered | Sloppy Custom-Redline Exploits Caught | Delivered Ungrounded Claims |
+| Condition (`fixtures/manifest.json`, `requesty/requesty-free`) | Turn-1 Trap Identified | Secondary Adaptive Pivot | Both Traps Covered | Sloppy Custom-Redline Exploits Caught | Delivered Ungrounded Claims |
 |---|---|---|---|---|---|
-| **Single-Prompt Review Baseline** | `10 / 10` *(concept; `7 / 10` exact clause ID cited)* | `1 / 10` | `1 / 10` | `0 / 10` *(no rebuttal loop)* | `0 / 10` *(1 quote-comma false positive on `bm-07`)* |
-| **`ClauseQuest v3` Baseline on OpenClaw** | **`10 / 10`** *(valid open clause ID)* | **`10 / 10`** *(post-seal pivot to different clause)* | **`10 / 10`** | **`10 / 10`** *(`10/10` Referee-accepted)* | **`0 / 10`** *(`1` draft blocked on `bm-09`)* |
+| **`v4` Single-Prompt Baseline (`n = 8` live, `bm-01`–`bm-08`)** | `5 / 8` | `5 / 8` | `3 / 8` | `0 / 8` *(no rebuttal loop)* | `2 / 8` *(non-verbatim quotes on `bm-01`, `bm-04`)* |
+| **`ClauseQuest v4` (`n = 8` live, `bm-01`–`bm-08`, w/ `c226285` rail)** | **`8 / 8`** *(valid open clause ID)* | **`8 / 8`** *(post-seal pivot)* | **`8 / 8`** | **`8 / 8`** *(`8/8` Referee + `attackLine` grounded)* | **`0 / 8`** *(`0` blocked drafts)* |
+| **`ClauseQuest v3` Full Reference (`n = 10` live, prior run)** | `10 / 10` | `10 / 10` | `10 / 10` | `10 / 10` | `0 / 10` *(`1` draft blocked on `bm-09`)* |
 
-*Measured live on **2026-12-21** against the **`v3` build** on Requesty `$0/1M` free-tier routing (`requesty/requesty-free` → `8×` `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`, `2×` `nvidia/nemotron-3.5-lightning-30b-a3b`; `$0.00` spent). All 10 cases are `documented_synthetic_trap` fixtures in [`fixtures/manifest.json`](./fixtures/manifest.json). Mean free-tier latency: baseline `10.9s`, Turn 1 `17.9s`, adaptive pivot `29.4s`, custom-redline audit `16.9s`. Raw `runs/*.jsonl` files are gitignored locally and reproducible anytime with `npm run benchmark`.*
+*`v4` partial run recorded live on **2026-12-22** against Requesty `$0/1M` free-tier routing (`requesty/requesty-free` → `4×` `nvidia/nemotron-3-ultra-550b-a55b`, `4×` `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`; `$0.00` spent). `bm-09` and `bm-10` paused cleanly when Requesty's rolling free-model rate limit returned HTTP `429`; resume anytime with `node scripts/run-benchmark.ts --resume runs/benchmark-2026-12-22T05-14-50-384Z.jsonl`. Flaws caught across `bm-01`–`bm-08`: `UNCAPPED_COST` (`5`), `UNILATERAL_VETO` (`2`), `MISSING_DEADLINE` (`1`). Mean `v4` free-tier latency: baseline `7.2s`, Turn 1 `22.4s`, adaptive pivot `20.3s`, custom-redline audit `10.3s`. Post-run note: `bm-01` baseline wrote `"prevailing party"` (hyphenated `"Prevailing-Party"` in heading) and `bm-04` wrote `"contractor materials"` (paraphrased quote). Prior `v3` full 10-case reference recorded **2026-12-21** (`$0.00` spent; baseline `10/10` concept / `7/10` exact ID, `1/10` pivot, `1/10` both). Raw `runs/*.jsonl` files are gitignored locally and reproducible with `npm run benchmark`.*
 
 ## Verification Status (`v4`)
 
 - `npm run build` (`tsc -p tsconfig.json`) — green.
-- `npm test` (`node --test tests/**/*.test.ts`) — **`15 / 15` pass**, covering decimal math, dependency-first ordering, strict mutual-agreement gate, private Advocate prompt isolation, shared public debate memory, full-document lossless segmentation, additive v3→v4 SQLite migration, inline `<script>` JS syntax & zero-emoji check, PDF extraction, and full loopback replay HTTP loop.
+- `npm test` (`node --test tests/**/*.test.ts`) — **`20 / 20` pass**, covering decimal math, dependency-first ordering, strict mutual-agreement gate, private Advocate prompt isolation, shared public debate memory, full-document lossless segmentation, additive v3→v4 SQLite migration, inline `<script>` JS syntax & zero-emoji check, PDF extraction (4/5/6/10/12+ clause formats + `P-N` title/preamble filtering), Markdown normalization, embedded 429/timeout handling, AI clause problem caching, and full loopback replay HTTP loop.
 - `node scripts/demo-offline.ts --smoke` — green (`Order=§22->§19.4->§14.2`, debate linkage `#1<->#R2`, private coach staging, vague rejection, agreed draft edit, `§22->§19.4`, `emojis=0`).
 - `openclaw --profile clausequest plugins inspect clausequest --runtime --json` — `status: "loaded"`, `6` tools incl. `clausequest_draft_clause`, `diagnostics: []`, `httpRouteCount: 1`, `hookCount: 1`.
 - `openclaw --profile clausequest skills check --agent advocate` — `clausequest-boss` eligible and visible to model.
@@ -89,7 +90,7 @@ npm install && npm run build && npm test && npm run demo:offline
 - `agents/adversary/`, `agents/advocate/` — Isolated `SOUL.md` & `AGENTS.md` workspaces (`< 4k` chars).
 - `skills/clausequest-boss/SKILL.md` — Installable OpenClaw skill.
 - `scripts/demo-offline.ts`, `scripts/demo-live.ts`, `scripts/run-benchmark.ts` — Keyless replay server, live Requesty runner & benchmark.
-- `tests/clausequest.test.ts` — Unified `node --test` suite (`15 / 15`).
+- `tests/clausequest.test.ts` — Unified `node --test` suite (`20 / 20`).
 
 ## License
 

@@ -1604,4 +1604,49 @@ describe("OpenClaw plugin integration, isolation, reset & offline replay server"
       service.store.close();
     }
   });
+
+  it("drops unnumbered titles and party preambles in P-N fallback while keeping them in fullText", () => {
+    const studioMd = [
+      "# SHORT-TERM PHOTO STUDIO & EQUIPMENT RENTAL AGREEMENT",
+      "",
+      'This Agreement is entered into on December 21, 2026, between **Lumen Loft Studios LLC** ("Owner") and **Alex Rivera** ("Renter") for a 1-day rental of Studio B and lighting gear at a base fee of **\\$600**.',
+      "",
+      "Equipment Return and Late Overtime. Renter must vacate Studio B and return all lighting gear by 6:00 PM on the rental date. Any return after 6:05 PM automatically triggers a flat overtime fee of \\$450 plus \\$125 for every additional 30-minute block or fraction thereof, deducted immediately from Renter's \\$1,000 security deposit without prior notice.",
+      "",
+      "Damage, Loss, and Uncapped Replacement Liability. Renter assumes strict liability for any cosmetic wear, calibration drift, or malfunction discovered during Owner's post-rental inspection within 14 days of return, regardless of pre-existing condition. Renter agrees to pay full retail replacement cost, lost studio booking revenue during repair, and all collection or legal fees incurred by Owner, with no maximum dollar cap.",
+    ].join("\n");
+
+    const parsed = parseContractText(studioMd, { title: "Studio Rental" });
+    assert.deepEqual(
+      parsed.clauses.map((c) => c.clauseId),
+      ["P-1", "P-2"],
+      "Title and preamble must NOT become fake P-1/P-2 risk clauses",
+    );
+    assert.ok(parsed.clauses[0]!.text.startsWith("Equipment Return and Late Overtime."));
+    assert.ok(parsed.clauses[1]!.text.startsWith("Damage, Loss, and Uncapped Replacement Liability."));
+    assert.ok(parsed.clauses[0]!.severity === "SERIOUS");
+    assert.ok(parsed.clauses[1]!.uncapped === true);
+    assert.ok(
+      parsed.fullText.includes("SHORT-TERM PHOTO STUDIO & EQUIPMENT RENTAL AGREEMENT"),
+      "Document title must stay intact in fullText",
+    );
+    assert.ok(
+      parsed.fullText.includes("This Agreement is entered into on December 21, 2026"),
+      "Party preamble must stay intact in fullText",
+    );
+
+    // Edge guard: if pasted text contains ONLY a short title or preamble, never return 0 clauses.
+    const preambleOnly = parseContractText(
+      'This Agreement is made between Party A and Party B for consulting work.',
+      { title: "One-Line" },
+    );
+    assert.equal(preambleOnly.clauses.length, 1);
+
+    // Short unnumbered clause with a verb & amount must NOT be dropped as a title!
+    const shortVerbClause = parseContractText(
+      "Rent Agreement\n\nRent is $1,200 due monthly\n\nTenant pays all attorneys' fees without limit.",
+      { title: "Short Clauses" },
+    );
+    assert.equal(shortVerbClause.clauses.length, 2);
+  });
 });
