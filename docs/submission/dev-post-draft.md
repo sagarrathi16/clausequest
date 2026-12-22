@@ -68,17 +68,21 @@ A single chat can role-play both sides in one prompt—until it leaks your strat
 
 | Time | What to watch for |
 |---|---|
-| `0:00` | Why one chatbot warning isn't enough |
-| `0:05` | Uploading any PDF, TXT, or MD contract |
-| `0:13` | Starting on standalone `§22` (`$2,000` at risk + `1` uncapped) |
-| `0:28` | Dual-chat debate with live linked replies and quote checks |
-| `0:44` | Private **Ask Advocate** coach (invisible to the Landlord) |
-| `0:53` | `§22` agreed → risk drops to `$850`, Landlord pivots to `§19.4` |
-| `1:16` | Drafting a mutual `$500` cap for `§19.4` and pivoting to `§14.2` |
-| `1:31` | Debating `§14.2` into a concrete `$850` cap, 24h notice, and 14-day receipts |
-| `1:46` | `$0` at risk, `$2,000.00` protected, and **Track changes** (red → green) |
+| `0:00` | Why one chatbot warning isn't enough & uploading any lease |
+| `0:10` | Dependency-first start on standalone `§22` (`$2,000` at risk + `1` uncapped) |
+| `0:20` | On-demand **AI analysis** modal explaining `§22` in plain English |
+| `0:31` | Dual-chat debate desk with live linked replies (`#1 ↔ #R2`) |
+| `0:38` | How OpenClaw isolates both agents and checks every quote & dollar |
+| `0:45` | `§22` agreed → risk drops to `$850`, switches to `§19.4` (+ green `Updated` preview) |
+| `1:00` | Drafting a mutual `$500` cap + 15-day cure for `§19.4` |
+| `1:08` | `§19.4` agreed (`2/3`) → live pivot to dependent `§14.2` |
+| `1:19` | Debating `§14.2` directly into `$850` cap, 24h notice, and 14-day receipts |
+| `1:31` | Drafting formal `§14.2` prose that blocks `§19.4` double-dipping |
+| `1:41` | `$0` at risk, `$2,000.00` protected, `.md` addendum ready |
+| `1:50` | **Original** red traps vs **Track changes** (red strikethrough → green replacement) |
+| `1:57` | `20/20` tests, `8/8` live `v4` benchmark pivots, keyless offline replay |
 
-*(Because Requesty's `$0` free tier takes 15–40 seconds per live turn, the video walks smoothly through slides captured directly from live game `cq-bfe9d0cd`.)*
+*(Built from real live Requesty game `cq-bfe9d0cd` on OpenClaw `2026.11.7` — `$0.00` spent on the free tier.)*
 
 ## Try it yourself
 
