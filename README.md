@@ -4,7 +4,9 @@
 
 Upload any rental lease, freelance MSA, or SaaS/vendor agreement **PDF**, **TXT**, **MD** (or paste raw text) into **OpenClaw** and debate an isolated virtual **Landlord**, **Client**, or **Vendor** counterparty before you sign — backed by an on-demand private **Advocate** coach and a strict mutual-agreement gate.
 
-![ClauseQuest v4 Live Walkthrough: Independent §22 start, SVG bezier debate link (#1 ↔ #R2), private Advocate coach, §22 Agreed pivot to §19.4, formal draft from live debate, Track changes red-to-green splice, and $0 all agreed](./docs/assets/opening.gif)
+![ClauseQuest v4 Live Slideshow: Upload PDF/TXT/MD, dependency-first §22 start, SVG bezier debate link (#1 ↔ #R2), private Advocate coach, §22 Agreed pivot to §19.4, §14.2 formal draft, Original red vs Track changes green splice](./docs/assets/opening.gif)
+
+![Full-document Track changes view from the live cq-bfe9d0cd walkthrough showing red strikethrough original §19.4 spliced inline into the agreed green replacement](./docs/submission/screenshots/19-doc-track-changes.png)
 
 ## What Changed in `v4`
 
@@ -15,9 +17,9 @@ Upload any rental lease, freelance MSA, or SaaS/vendor agreement **PDF**, **TXT*
 - **Full-Document Red → Green Highlighter Viewer:** Switch to **Document** to read the complete agreement on continuous serif paper — **Original** highlights open traps inline with red `<mark>` highlighters plus a slim outline rail; **Updated** splices agreed replacements inline in green `<mark>` highlighters with a **Clean highlight** | **Track changes** toggle (red strikethrough + green replacement).
 - **Minimal, Zero-Emoji Material 3 Expressive UI:** Inline monochrome SVG icons only, plain-English labels, keyboard-accessible `i` tooltips, and a `?` **How this debate works** dialog.
 
-| Private Advocate Coach + More Menu | Original Full-Document Red Highlighters | Updated Green Highlighters (`Track changes`) |
+| Upload PDF / TXT / MD or Paste | Live `§22` Agreed → `§19.4` Switch | Private `Ask Advocate` Coach |
 |---|---|---|
-| ![Private Advocate coach card with Send as my argument and Propose clause plus More menu](./docs/assets/v4-03-coach-and-more-menu.png) | ![Full agreement Original view with red inline highlighters on risky clauses](./docs/assets/v4-05-doc-original-paper.png) | ![Full agreement Updated view with Track changes red strikethrough and green replacement text](./docs/assets/v4-07-doc-track-changes.png) |
+| ![Upload PDF, TXT, or MD modal with Load injection test and Extract and start](./docs/submission/screenshots/00-upload-contract.png) | ![§22 agreed with exposure dropped to $850 and live focus switched to §19.4](./docs/submission/screenshots/07-22-agreed-pivot-19-4.png) | ![Private Advocate coach card invisible to Landlord with formal draft ready](./docs/submission/screenshots/06-22-advocate-coach.png) |
 
 ## Try It Keyless in 1 Command (`Replay`) or Live in OpenClaw Gateway
 

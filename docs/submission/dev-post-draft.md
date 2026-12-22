@@ -10,7 +10,9 @@ cover_image: https://raw.githubusercontent.com/sagarrathi16/clausequest/main/doc
 
 > **Educational Disclaimer:** *Educational contract-clause simulation only — not legal advice.*
 
-![ClauseQuest v4 Live Walkthrough: Independent §22 start, SVG bezier debate link (#1 ↔ #R2), private Advocate coach, §22 Agreed pivot to §19.4, formal draft from live debate, Track changes red-to-green splice, and $0 all agreed](https://raw.githubusercontent.com/sagarrathi16/clausequest/main/docs/assets/opening.gif)
+![ClauseQuest v4 Live Slideshow: Upload PDF/TXT/MD, dependency-first §22 start, SVG bezier debate link (#1 ↔ #R2), private Advocate coach, §22 Agreed pivot to §19.4, §14.2 formal draft, Original red vs Track changes green splice](https://raw.githubusercontent.com/sagarrathi16/clausequest/main/docs/assets/opening.gif)
+
+![Full-document Track changes view from the live cq-bfe9d0cd walkthrough showing red strikethrough original §19.4 spliced inline into the agreed green replacement](https://raw.githubusercontent.com/sagarrathi16/clausequest/main/docs/submission/screenshots/19-doc-track-changes.png)
 
 ## What it does
 
@@ -23,9 +25,9 @@ Single-prompt contract chatbots hand you one static list of warnings and stop th
 5. **Strict Mutual-Agreement Gate (Zero Auto-Sealing):** Arguing never alters the agreement. Vague proposals return **Gap found** with concrete flaw categories (`UNCAPPED_COST`, `MISSING_DEADLINE`, `UNILATERAL_VETO`, or `COLLATERAL_CLAUSE_§X`) and verbatim quotes. **Advocate writes to the agreement only after the counterparty explicitly agrees (`exploitFound === false`).** Outbound prose is checked fail-closed by the citation/`$`/negation grounding rail (`c226285`), and HTTP `429`/timeout errors fail closed transparently with zero canned fallbacks or fake `VERIFIED` badges.
 6. **Full-Document Paper Viewer (`Original` | `Updated` · `Track changes`):** Switch to **Document** to read the entire agreement on continuous serif paper — **Original** highlights risky clauses inline in red, while **Updated** splices agreed replacements inline in green with a **Clean highlight** | **Track changes** toggle (red strikethrough → green replacement) and `.md` export.
 
-| Private Advocate Coach (`Ask Advocate`) | Original Full-Document Red Highlighters | Updated Green Highlighters (`Track changes`) |
+| Upload PDF / TXT / MD or Paste | Live `§22` Agreed → `§19.4` Switch | Private `Ask Advocate` Coach |
 |---|---|---|
-| ![Private Advocate coach card with Send as my argument and Propose clause plus More menu](https://raw.githubusercontent.com/sagarrathi16/clausequest/main/docs/assets/v4-03-coach-and-more-menu.png) | ![Full agreement Original view with red inline highlighters on risky clauses](https://raw.githubusercontent.com/sagarrathi16/clausequest/main/docs/assets/v4-05-doc-original-paper.png) | ![Full agreement Updated view with Track changes red strikethrough and green replacement text](https://raw.githubusercontent.com/sagarrathi16/clausequest/main/docs/assets/v4-07-doc-track-changes.png) |
+| ![Upload PDF, TXT, or MD modal with Load injection test and Extract and start](https://raw.githubusercontent.com/sagarrathi16/clausequest/main/docs/submission/screenshots/00-upload-contract.png) | ![§22 agreed with exposure dropped to $850 and live focus switched to §19.4](https://raw.githubusercontent.com/sagarrathi16/clausequest/main/docs/submission/screenshots/07-22-agreed-pivot-19-4.png) | ![Private Advocate coach card invisible to Landlord with formal draft ready](https://raw.githubusercontent.com/sagarrathi16/clausequest/main/docs/submission/screenshots/06-22-advocate-coach.png) |
 
 ## How it works
 
